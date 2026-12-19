@@ -1,0 +1,128 @@
+"""Reads /data/options.json into typed settings."""
+from __future__ import annotations
+
+import json
+import re
+import unicodedata
+from dataclasses import dataclass, field
+from urllib.parse import quote, urlsplit, urlunsplit
+
+_DANISH = str.maketrans({"æ": "ae", "Æ": "ae", "ø": "o", "Ø": "o", "å": "aa", "Å": "aa"})
+
+
+def slugify(name: str) -> str:
+    s = name.translate(_DANISH)
+    s = unicodedata.normalize("NFKD", s).encode("ascii", "ignore").decode()
+    s = re.sub(r"[^a-zA-Z0-9]+", "_", s).strip("_").lower()
+    return s or "camera"
+
+
+def with_credentials(url: str, username: str | None, password: str | None) -> str:
+    """Insert user:password into an rtsp:// URL unless it already has credentials."""
+    if not url or not username:
+        return url
+    parts = urlsplit(url)
+    if "@" in parts.netloc:
+        return url
+    auth = quote(username, safe="")
+    if password:
+        auth += ":" + quote(password, safe="")
+    return urlunsplit((parts.scheme, f"{auth}@{parts.netloc}", parts.path, parts.query, parts.fragment))
+
+
+def redact(url: str) -> str:
+    parts = urlsplit(url)
+    if "@" not in parts.netloc:
+        return url
+    host = parts.netloc.split("@", 1)[1]
+    return urlunsplit((parts.scheme, f"***@{host}", parts.path, parts.query, parts.fragment))
+
+
+@dataclass
+class EventSource:
+    entity_id: str
+    label: str
+
+
+def parse_events(spec: str | None) -> list[EventSource]:
+    """'binary_sensor.x=person, input_boolean.y' -> [EventSource]."""
+    out: list[EventSource] = []
+    for part in re.split(r"[,;\n]+", spec or ""):
+        part = part.strip()
+        if not part:
+            continue
+        if "=" in part:
+            ent, label = (p.strip() for p in part.split("=", 1))
+        else:
+            ent, label = part, "bevægelse"
+        if "." in ent:
+            out.append(EventSource(ent, label or "bevægelse"))
+    return out
+
+
+@dataclass
+class Camera:
+    id: str
+    name: str
+    url: str
+    sub_url: str
+    record: str
+    audio: bool
+    events: list[EventSource] = field(default_factory=list)
+
+    @property
+    def live_stream(self) -> str:
+        return f"{self.id}_sub" if self.sub_url else self.id
+
+
+@dataclass
+class Settings:
+    storage_path: str
+    retention_days: int
+    max_disk_percent: int
+    segment_seconds: int
+    pre_event_seconds: int
+    post_event_seconds: int
+    log_level: str
+    cameras: list[Camera]
+
+
+def load(path: str) -> Settings:
+    with open(path, encoding="utf-8") as fh:
+        raw = json.load(fh)
+    return from_dict(raw)
+
+
+def from_dict(raw: dict) -> Settings:
+    du, dp = raw.get("default_username"), raw.get("default_password")
+    cams: list[Camera] = []
+    seen: set[str] = set()
+    for c in raw.get("cameras") or []:
+        if c.get("enabled") is False:
+            continue
+        cid = slugify(c["name"])
+        base, n = cid, 2
+        while cid in seen:
+            cid, n = f"{base}_{n}", n + 1
+        seen.add(cid)
+        user = c.get("username") or du
+        pw = c.get("password") or dp
+        cams.append(Camera(
+            id=cid,
+            name=c["name"],
+            url=with_credentials(c["url"], user, pw),
+            sub_url=with_credentials(c.get("sub_url") or "", user, pw),
+            record=c.get("record") or "continuous",
+            audio=bool(c.get("audio", False)),
+            events=parse_events(c.get("events")),
+        ))
+    return Settings(
+        storage_path=(raw.get("storage_path") or "/media/nvr").rstrip("/"),
+        retention_days=int(raw.get("retention_days", 30)),
+        max_disk_percent=int(raw.get("max_disk_percent", 90)),
+        segment_seconds=int(raw.get("segment_seconds", 60)),
+        pre_event_seconds=int(raw.get("pre_event_seconds", 10)),
+        post_event_seconds=int(raw.get("post_event_seconds", 20)),
+        log_level=raw.get("log_level", "info"),
+        cameras=cams,
+    )

@@ -1,0 +1,48 @@
+name: hassnvr
+version: "0.1.0"
+slug: hassnvr
+description: NVR for Home Assistant – continuous recording to network storage, video wall, timeline with events and playback
+url: https://github.com/taugusti/hassnvr
+arch:
+  - amd64
+  - aarch64
+startup: application
+boot: auto
+init: false
+ingress: true
+ingress_port: 8099
+panel_icon: mdi:cctv
+panel_title: NVR
+homeassistant_api: true
+map:
+  - media:rw
+options:
+  storage_path: /media/nvr
+  retention_days: 30
+  max_disk_percent: 90
+  segment_seconds: 60
+  pre_event_seconds: 10
+  post_event_seconds: 20
+  default_username: admin
+  log_level: info
+  cameras: []
+schema:
+  storage_path: str
+  retention_days: int(1,365)
+  max_disk_percent: int(50,98)
+  segment_seconds: int(10,600)
+  pre_event_seconds: int(0,120)
+  post_event_seconds: int(0,600)
+  default_username: str?
+  default_password: password?
+  log_level: list(debug|info|warning)
+  cameras:
+    - name: str
+      url: str
+      sub_url: str?
+      username: str?
+      password: password?
+      record: list(continuous|events|off)?
+      audio: bool?
+      events: str?
+      enabled: bool?

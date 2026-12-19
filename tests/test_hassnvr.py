@@ -1,0 +1,103 @@
+import asyncio
+import os
+import subprocess
+import sys
+import tempfile
+import time
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "hassnvr", "app"))
+
+import recorder  # noqa: E402
+import retention  # noqa: E402
+import settings  # noqa: E402
+from store import Store  # noqa: E402
+
+
+def test_slug_and_credentials():
+    assert settings.slugify("Indkørsel AI") == "indkorsel_ai"
+    assert settings.slugify("Gårdhave") == "gaardhave"
+    assert settings.slugify("Dørklokke") == "dorklokke"
+    url = settings.with_credentials("rtsp://10.0.0.5:554/main", "admin", "p@ss:w/rd")
+    assert url == "rtsp://admin:p%40ss%3Aw%2Frd@10.0.0.5:554/main"
+    assert settings.with_credentials("rtsp://u:p@h/x", "a", "b") == "rtsp://u:p@h/x"
+    assert settings.redact(url) == "rtsp://***@10.0.0.5:554/main"
+
+
+def test_settings_defaults_and_events():
+    s = settings.from_dict({
+        "default_username": "admin", "default_password": "pw",
+        "cameras": [
+            {"name": "Øst", "url": "rtsp://1.2.3.4/a", "events": "binary_sensor.x=person, input_boolean.y"},
+            {"name": "Øst", "url": "rtsp://1.2.3.5/a", "password": "other"},
+            {"name": "Off", "url": "rtsp://x/a", "enabled": False},
+        ]})
+    assert [c.id for c in s.cameras] == ["ost", "ost_2"]
+    assert s.cameras[0].url == "rtsp://admin:pw@1.2.3.4/a"
+    assert s.cameras[1].url == "rtsp://admin:other@1.2.3.5/a"
+    assert [(e.entity_id, e.label) for e in s.cameras[0].events] == [("binary_sensor.x", "person"),
+                                                                       ("input_boolean.y", "bevægelse")]
+    assert s.cameras[0].live_stream == "ost"
+
+
+def test_segment_name_roundtrip():
+    t = recorder.segment_start_from_name("20261219081500.mp4")
+    assert time.gmtime(t)[:6] == (2026, 12, 19, 8, 15, 0)
+    assert recorder.storage_relpath("cam", t) == "cam/2026-12-19/08-15-00.mp4"
+    assert recorder.segment_start_from_name("foo.mp4") is None
+
+
+def _cfg(tmp, **kw):
+    raw = {"storage_path": tmp, "retention_days": 1, "max_disk_percent": 98, "segment_seconds": 60,
+           "cameras": [{"name": "Cam", "url": "rtsp://x/a", "record": kw.get("record", "continuous")}]}
+    return settings.from_dict(raw)
+
+
+def test_retention_age_and_events_mode():
+    with tempfile.TemporaryDirectory() as tmp:
+        st = Store(os.path.join(tmp, "db.sqlite"))
+        now = 1_800_000_000.0
+        for i, start in enumerate([now - 3 * 86400, now - 7200, now - 3600 - 600]):
+            rel = f"cam/{i}.mp4"
+            os.makedirs(os.path.join(tmp, "cam"), exist_ok=True)
+            open(os.path.join(tmp, rel), "wb").write(b"x" * 2000)
+            st.add_segment("cam", start, start + 60, rel, 2000)
+        cfg = _cfg(tmp, record="events")
+        ev = st.open_event("cam", "person", "binary_sensor.x", now - 7200 + 30)
+        st.close_event(ev, now - 7200 + 40)
+        removed = retention.run_once(cfg, st, now)
+        assert removed["age"] == 1
+        assert removed["no_event"] == 1  # the segment at now-3600-600 had no event
+        left = st.segments("cam", 0, now)
+        assert [s["path"] for s in left] == ["cam/1.mp4"]
+        assert not os.path.exists(os.path.join(tmp, "cam/0.mp4"))
+
+
+def test_ffmpeg_segmenting_and_finalize():
+    """Same segment muxer options as production, with a synthetic source instead of RTSP."""
+    with tempfile.TemporaryDirectory() as tmp:
+        cache, storage = os.path.join(tmp, "cache"), os.path.join(tmp, "storage")
+        os.makedirs(cache)
+        os.makedirs(storage)
+        cmd = recorder.build_ffmpeg_cmd("IN", cache, 2, audio=False)
+        i = cmd.index("-i")
+        cmd = cmd[:cmd.index("-rtsp_transport")] + ["-re", "-f", "lavfi", "-i",
+              "testsrc2=size=640x360:rate=15,format=yuv420p", "-t", "7", "-c:v", "libx264",
+              "-preset", "ultrafast", "-g", "15"] + cmd[i + 2:]
+        cmd = [c for c in cmd if c != "copy" or False]
+        # replace "-c:v copy" (now "-c:v" followed by "-f") – encoding is needed for a lavfi source
+        cmd = [c for j, c in enumerate(cmd) if not (c == "-c:v" and j > cmd.index("libx264"))]
+        subprocess.run(cmd, check=True, env=dict(os.environ, TZ="UTC"), timeout=60)
+        files = sorted(os.listdir(cache))
+        assert len(files) >= 3, files
+        st = Store(os.path.join(tmp, "db.sqlite"))
+        cam = settings.from_dict({"cameras": [{"name": "Test", "url": "rtsp://x/a"}]}).cameras[0]
+        rec = recorder.Recorder(cam, st, storage, 2, "IN")
+        rec.cache = cache
+        asyncio.run(rec.flush())
+        segs = st.segments("test", 0, time.time() + 10)
+        assert len(segs) == len(files)
+        total = sum(s["end"] - s["start"] for s in segs)
+        assert 5 <= total <= 9, total
+        for s in segs:
+            assert os.path.isfile(os.path.join(storage, s["path"]))
+        assert os.listdir(cache) == []

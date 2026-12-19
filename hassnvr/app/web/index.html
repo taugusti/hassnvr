@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html lang="da">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>NVR</title>
+<link rel="stylesheet" href="static/style.css?v={{VERSION}}">
+<script type="module" src="go2rtc/video-stream.js"></script>
+</head>
+<body>
+<header>
+  <div class="brand">NVR</div>
+  <nav>
+    <button data-view="live" class="active">Live</button>
+    <button data-view="playback">Afspilning</button>
+    <button data-view="events">Hændelser</button>
+    <button data-view="status">Status</button>
+  </nav>
+  <div id="clock"></div>
+</header>
+
+<main>
+  <!-- LIVE -->
+  <section id="view-live" class="view active">
+    <div class="toolbar">
+      <label>Kolonner
+        <select id="live-cols"><option value="0">Auto</option><option>1</option><option>2</option><option>3</option><option>4</option></select>
+      </label>
+      <span id="live-hint" class="muted">Klik på et kamera for stort billede</span>
+    </div>
+    <div id="wall" class="wall"></div>
+    <div id="single" class="single hidden">
+      <div class="single-bar">
+        <button id="single-back">← Videovæg</button>
+        <strong id="single-name"></strong>
+        <button id="single-play">Afspil sidste 5 min</button>
+      </div>
+      <div id="single-video" class="single-video"></div>
+    </div>
+  </section>
+
+  <!-- PLAYBACK -->
+  <section id="view-playback" class="view">
+    <div class="toolbar">
+      <select id="pb-camera"></select>
+      <button id="pb-prevday" title="Forrige dag">◀</button>
+      <input type="date" id="pb-date">
+      <button id="pb-nextday" title="Næste dag">▶</button>
+      <span class="sep"></span>
+      <label>Zoom
+        <select id="pb-zoom">
+          <option value="86400">24 t</option><option value="21600">6 t</option>
+          <option value="3600">1 t</option><option value="900">15 min</option>
+        </select>
+      </label>
+      <span id="pb-time" class="pb-time">--:--:--</span>
+    </div>
+    <div class="pb-layout">
+      <div class="pb-main">
+        <div class="player" id="player">
+          <video id="v0" playsinline muted></video>
+          <video id="v1" playsinline muted class="hidden"></video>
+          <div id="pb-empty" class="pb-empty">Vælg et tidspunkt på tidslinjen</div>
+        </div>
+        <div class="controls">
+          <button id="pb-prevev" title="Forrige hændelse">⏮</button>
+          <button id="pb-back" title="-10 s (←)">−10s</button>
+          <button id="pb-play" class="big" title="Afspil/pause (mellemrum)">▶</button>
+          <button id="pb-fwd" title="+10 s (→)">+10s</button>
+          <button id="pb-nextev" title="Næste hændelse">⏭</button>
+          <select id="pb-speed" title="Hastighed">
+            <option value="0.5">0,5×</option><option value="1" selected>1×</option><option value="2">2×</option>
+            <option value="4">4×</option><option value="8">8×</option><option value="16">16×</option>
+          </select>
+          <button id="pb-mute" title="Lyd">🔇</button>
+          <button id="pb-download" title="Hent dette klip">⬇</button>
+          <button id="pb-live" title="Gå til live">Live</button>
+        </div>
+        <canvas id="timeline" height="70"></canvas>
+        <div class="legend" id="legend"></div>
+      </div>
+      <aside class="pb-events">
+        <h3>Hændelser <span id="pb-evcount" class="muted"></span></h3>
+        <div id="pb-evlist"></div>
+      </aside>
+    </div>
+  </section>
+
+  <!-- EVENTS -->
+  <section id="view-events" class="view">
+    <div class="toolbar">
+      <select id="ev-camera"><option value="">Alle kameraer</option></select>
+      <select id="ev-label"><option value="">Alle typer</option></select>
+      <select id="ev-range">
+        <option value="3600">Sidste time</option><option value="86400" selected>Sidste døgn</option>
+        <option value="604800">Sidste 7 dage</option><option value="2592000">Sidste 30 dage</option>
+      </select>
+      <button id="ev-refresh">Opdater</button>
+    </div>
+    <div id="ev-grid" class="ev-grid"></div>
+  </section>
+
+  <!-- STATUS -->
+  <section id="view-status" class="view">
+    <div id="status"></div>
+  </section>
+</main>
+
+<script src="static/app.js?v={{VERSION}}"></script>
+</body>
+</html>
