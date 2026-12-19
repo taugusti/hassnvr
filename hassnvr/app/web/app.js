@@ -223,7 +223,8 @@ const Video = {
     const cam = CAMERAS.find((c) => c.id === id);
     const codec = cam && cam.check && cam.check.codec;
     this.mode = "single"; this.cam = id; this.sel = id;
-    this.frameMode = (codec === "hevc" && !HEVC_OK) || this.noVideo === true;   // skip a pointless video attempt
+    this.transcode = codec === "hevc" && !HEVC_OK;        // the NVR re-encodes this one camera to H.264
+    this.frameMode = this.noVideo === true;                // only if video failed before in this browser
     this.loading = true;
     const fr = $("#v-frame");
     if (placeholder) { fr.src = placeholder; fr.classList.remove("hidden"); } else fr.classList.add("hidden");
@@ -275,9 +276,9 @@ const Video = {
     while (gen === this.gen && this.active) {
       if (hidden()) { await sleep(1000); continue; }
       const live = this.live, t = Math.floor(this.t);
+      if (live) { await this.liveTile(c, img, msg, age, gen); continue; }
       let ok, shown = null;
-      if (live) ok = await loadInto(img, `go2rtc/api/frame.jpeg?src=${encodeURIComponent(c.live)}&_=${Date.now()}`);
-      else { shown = await loadFrame(img, `api/frame?camera=${encodeURIComponent(c.id)}&t=${t}&w=640`); ok = shown !== null; }
+      shown = await loadFrame(img, `api/frame?camera=${encodeURIComponent(c.id)}&t=${t}&w=640`); ok = shown !== null;
       if (gen !== this.gen) return;
       img.parentElement.dataset.shown = ok && !live ? shown : "";
       if (!live && ok !== undefined) this.loading = false;   // something (picture or "no recording") is on screen
@@ -285,6 +286,42 @@ const Video = {
       else if (!live) { msg.textContent = "ingen optagelse på dette tidspunkt"; msg.style.display = ""; img.style.opacity = .15; age.textContent = ""; }
       else if (Date.now() - lastOk > 20000) { msg.textContent = c.recorder && c.check && !c.check.ok ? `ingen forbindelse: ${c.check.error}` : "ingen forbindelse – prøver igen"; msg.style.display = ""; img.style.opacity = .3; }
       await sleep(live ? (ok ? 2000 : 6000) : 900);
+    }
+  },
+
+  /* live picture on a wall tile: continuous MJPEG stream; if the proxy buffers it, latest-picture polling */
+  async liveTile(c, img, msg, age, gen) {
+    const BLANK = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
+    const still = () => gen === this.gen && this.active && this.live && !hidden();
+    const showOk = () => { msg.style.display = "none"; img.style.opacity = 1; img.style.visibility = ""; age.textContent = ""; };
+    const showErr = () => {
+      msg.textContent = c.check && !c.check.ok ? `ingen forbindelse: ${c.check.error}` : "ingen forbindelse – prøver igen";
+      msg.style.display = ""; img.style.opacity = .3;
+    };
+    const src = encodeURIComponent(c.live);
+    if (!this.mjpegBroken) {
+      let first = false;
+      const onLoad = () => { first = true; showOk(); };
+      img.addEventListener("load", onLoad);
+      img.src = `api/live/${src}.mjpeg?_=${Date.now()}`;
+      for (let i = 0; i < 48 && still() && !first; i++) await sleep(250);      // up to 12 s for the first picture
+      if (first) {
+        while (still()) await sleep(500);                                        // the stream updates by itself
+        img.removeEventListener("load", onLoad); img.src = BLANK;               // closes the connection
+        return;
+      }
+      img.removeEventListener("load", onLoad); img.src = BLANK;
+      if (!still()) return;
+    }
+    let lastOk = Date.now(), mjpegFailed = !this.mjpegBroken;
+    while (still()) {
+      const ok = await loadInto(img, `api/live/${src}.jpg?_=${Date.now()}`, 14000);
+      if (!still()) return;
+      if (ok) {
+        lastOk = Date.now(); showOk();
+        if (mjpegFailed) { this.mjpegBroken = true; mjpegFailed = false; }    // pictures work, stream doesn't: stop trying it
+      } else if (Date.now() - lastOk > 12000) showErr();
+      await sleep(ok ? 600 : 3000);
     }
   },
 
@@ -325,18 +362,18 @@ const Video = {
       const vs = document.createElement("video-stream");
       vs.mode = "mse";
       $("#v-live").append(vs);
-      vs.src = wsUrl(c.main);
+      vs.src = wsUrl(this.transcode ? c.h264 : c.main);
       const watch = setInterval(() => {
         const v = vs.querySelector("video");
         if (gen !== this.gen) { clearInterval(watch); return; }
         if (v && v.videoWidth) { clearInterval(watch); this.loading = false; $("#v-frame").classList.add("hidden"); }
       }, 200);
-      // if no video shows within 7 s (e.g. H.265 the browser can't decode), switch to pictures
+      // if no video shows (12 s with transcoding, else 7 s), switch to pictures
       setTimeout(() => {
         if (gen !== this.gen) return;
         const v = vs.querySelector("video");
         if (!v || !v.videoWidth) this.useFrames("live-video virker ikke i denne browser");
-      }, 7000);
+      }, this.transcode ? 12000 : 7000);
     } else this.frameLoop(gen);
   },
   useFrames(reason) {
@@ -357,13 +394,13 @@ const Video = {
     while (gen === this.gen && this.active && c) {
       const live = this.live;
       if (hidden()) { await sleep(1000); continue; }
-      const ok = live ? await loadInto(img, `go2rtc/api/frame.jpeg?src=${encodeURIComponent(c.main)}&_=${Date.now()}`)
+      const ok = live ? await loadInto(img, `api/live/${encodeURIComponent(c.live)}.jpg?_=${Date.now()}`, 14000)
                       : (await loadFrame(img, `api/frame?camera=${encodeURIComponent(c.id)}&t=${Math.floor(this.t)}&w=1280`)) !== null;
       if (gen !== this.gen) return;
       if (ok) this.loading = false;
       $("#v-msg").classList.toggle("hidden", ok);
       if (!ok) $("#v-msg").textContent = live ? "ingen forbindelse – prøver igen" : "ingen optagelse på dette tidspunkt";
-      await sleep(live ? (ok ? 1000 : 4000) : 700);
+      await sleep(live ? (ok ? 500 : 3000) : 700);
     }
   },
 
@@ -373,19 +410,25 @@ const Video = {
   loadSeg(s, offset, play) {
     $("#v-msg").classList.add("hidden");
     const v = this.vids[this.idx], o = this.vids[1 - this.idx];
-    if (this.preloaded && this.preloaded.seg === s) {
-      o.currentTime = offset; o.playbackRate = this.rate;
+    const segSrc = (seg, ss) => this.transcode
+      ? `api/h264?path=${encodeURIComponent(seg.path)}&ss=${ss.toFixed(2)}`
+      : "rec/" + seg.path;
+    if (this.preloaded && this.preloaded.seg === s && (!this.transcode || offset < 1)) {
+      if (!this.transcode) o.currentTime = offset;
+      this.segBase = 0;
+      o.playbackRate = this.rate;
       o.classList.remove("hidden"); v.classList.add("hidden"); v.pause();
       this.idx = 1 - this.idx; this.preloaded = null;
       if (play) o.play().catch(() => {});
     } else {
       this.preloaded = null;
       v.classList.remove("hidden");
-      v.src = "rec/" + s.path; v.playbackRate = this.rate;
+      this.segBase = this.transcode ? offset : 0;
+      v.src = segSrc(s, offset); v.playbackRate = this.rate;
       const gen = this.gen;
-      const onData = () => { v.removeEventListener("loadeddata", onData); clearTimeout(guard); v.currentTime = Math.max(0, offset); v.playbackRate = this.rate; this.loading = false; $("#v-frame").classList.add("hidden"); if (play) v.play().catch(() => {}); };
+      const onData = () => { v.removeEventListener("loadeddata", onData); clearTimeout(guard); if (!this.transcode) v.currentTime = Math.max(0, offset); v.playbackRate = this.rate; this.loading = false; $("#v-frame").classList.add("hidden"); if (play) v.play().catch(() => {}); };
       v.addEventListener("loadeddata", onData);
-      const guard = setTimeout(() => { if (gen === this.gen && !v.videoWidth && !this.frameMode) this.useFrames("browseren kan ikke afspille videoen"); }, 6000);
+      const guard = setTimeout(() => { if (gen === this.gen && !v.videoWidth && !this.frameMode) this.useFrames("browseren kan ikke afspille videoen"); }, this.transcode ? 15000 : 6000);
     }
     this.seg = s; this.t = s.start + offset;
     this.draw(); this.updateTime(); this.highlight();
@@ -393,11 +436,16 @@ const Video = {
   onVideoTime() {
     const v = this.vids[this.idx];
     if (!this.seg || this.live || this.frameMode) return;
-    this.t = this.seg.start + v.currentTime;
+    this.t = this.seg.start + (this.segBase || 0) + v.currentTime;
     this.updateTime(); this.draw(); this.highlight();
-    if ((v.duration || 0) - v.currentTime < 8 && !this.preloaded) {
+    const len = this.transcode ? (this.seg.end - this.seg.start - (this.segBase || 0)) : (v.duration || 0);
+    if (len - v.currentTime < 8 && !this.preloaded) {
       const n = this.segAfter(this.seg.end - 1);
-      if (n && n !== this.seg) { const o = this.vids[1 - this.idx]; o.src = "rec/" + n.path; o.preload = "auto"; o.load(); this.preloaded = { seg: n }; }
+      if (n && n !== this.seg) {
+        const o = this.vids[1 - this.idx];
+        o.src = this.transcode ? `api/h264?path=${encodeURIComponent(n.path)}&ss=0.00` : "rec/" + n.path;
+        o.preload = "auto"; o.load(); this.preloaded = { seg: n };
+      }
     }
   },
   async nextSegment() {

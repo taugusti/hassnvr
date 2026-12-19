@@ -20,6 +20,8 @@ def build_config(settings: Settings) -> dict:
         streams[cam.id] = [cam.url]
         if cam.sub_url:
             streams[f"{cam.id}_sub"] = [cam.sub_url]
+        # H.264 version for browsers without H.265 – go2rtc only runs it while somebody watches
+        streams[f"{cam.id}_h264"] = [h264_source(cam.id)]
     return {
         "api": {"listen": "127.0.0.1:1984", "origin": "*"},
         "rtsp": {"listen": "127.0.0.1:8554"},
@@ -28,6 +30,10 @@ def build_config(settings: Settings) -> dict:
         "log": {"level": "warn"},
         "streams": streams,
     }
+
+
+def h264_source(stream: str) -> str:
+    return f"ffmpeg:{stream}#video=h264#width=1280"
 
 
 def to_yaml(cfg: dict) -> str:

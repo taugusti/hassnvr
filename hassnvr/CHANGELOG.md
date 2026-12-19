@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.5.0
+- **Stable live video wall:** a small picture service keeps one steady connection per camera (substream) while somebody is watching and makes ~2 pictures per second, sent as a continuous MJPEG stream that every browser and the HA app can show. It stops by itself 20 s after the last viewer. If a proxy should buffer the stream, the wall falls back to fetching the latest picture (instant, from the same service). Before, every picture opened a new camera connection and waited for a key frame (several seconds, often nothing).
+- **H.264 for one enlarged camera** when the browser cannot play H.265: live via go2rtc (`<camera>_h264`, 1280 px, only runs while watched) and recordings re-encoded on the fly (`api/h264`, 1280 px). Real, smooth video instead of pictures.
+- New: `api/live/<stream>.mjpeg`, `api/live/<stream>.jpg`, `api/h264?path=&ss=`; status shows the picture service.
+
 ## 0.4.6
 - Enlarging a camera is near-instant: the browser is asked up front whether it can play H.265; if not (most Windows Chrome/Edge and many phones), pictures are used right away instead of waiting 6–7 s for a video that never starts. The tile's picture is shown immediately while the big one loads.
 - The clock no longer runs while a camera/picture is loading – after a jump or enlarging you start exactly where you were.

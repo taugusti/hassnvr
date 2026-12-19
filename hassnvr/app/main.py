@@ -17,6 +17,7 @@ import camcheck
 import cameras as cameras_mod
 import go2rtc
 import ha_events
+import live as live_mod
 import retention
 import settings as settings_mod
 from recorder import Recorder
@@ -46,6 +47,8 @@ class App:
         self.http: aiohttp.ClientSession | None = None
         self.started = time.time()
         self._frame_sem = asyncio.Semaphore(3)
+        self.live = live_mod.Live()
+        self._h264_sem = asyncio.Semaphore(2)
         self._frame_cache: dict = {}
 
     def _build_settings(self) -> settings_mod.Settings:
@@ -115,7 +118,7 @@ class App:
                 if rec:
                     await rec.stop()
             go2rtc.write_config(self.cfg)  # used if go2rtc restarts later
-            remove = [n for cid in changed for n in (cid, f"{cid}_sub")]
+            remove = [n for cid in changed for n in (cid, f"{cid}_sub", f"{cid}_h264")]
             add: dict[str, str] = {}
             for cid, cam in new.items():
                 if cid in old and cid not in changed:
@@ -123,6 +126,7 @@ class App:
                 add[cid] = cam.url
                 if cam.sub_url:
                     add[f"{cid}_sub"] = cam.sub_url
+                add[f"{cid}_h264"] = go2rtc.h264_source(cid)
             if not await go2rtc.update_streams(self.http, add, remove):
                 LOG.warning("go2rtc API update failed – restarting go2rtc")
                 go2rtc.restart()
@@ -148,6 +152,9 @@ class App:
             web.get("/api/hours", self.api_hours),
             web.get("/api/coverage", self.api_coverage),
             web.get("/api/frame", self.api_frame),
+            web.get("/api/live/{stream}.mjpeg", self.live_mjpeg),
+            web.get("/api/live/{stream}.jpg", self.live_jpg),
+            web.get("/api/h264", self.h264),
             web.get("/api/config/cameras", self.cfg_list),
             web.post("/api/config/cameras", self.cfg_save),
             web.post("/api/config/test", self.cfg_test),
@@ -177,7 +184,7 @@ class App:
             out.append({
                 "id": cam.id, "name": cam.name, "record": cam.record,
                 "host": settings_mod.host_of(cam.url), "check": chk,
-                "live": live, "main": cam.id,
+                "live": live, "main": cam.id, "h264": f"{cam.id}_h264",
                 "first": st.get("first"), "last": st.get("last"),
                 "bytes": st.get("bytes") or 0, "segments": st.get("n") or 0,
                 "recorder": rec.status() if rec else {"state": "off"},
@@ -242,6 +249,7 @@ class App:
             "retention_days": self.cfg.retention_days,
             "max_disk_percent": self.cfg.max_disk_percent,
             "events": self.events.status(),
+            "live": self.live.status(),
         })
 
     async def api_segments(self, req: web.Request) -> web.Response:
@@ -282,6 +290,74 @@ class App:
         # X-Frame-Time: the real time of the picture (nearest key frame at or before t)
         return web.Response(body=data, content_type="image/jpeg",
                             headers={"Cache-Control": "max-age=3600", "X-Frame-Time": f"{frame_time:.2f}"})
+
+    def _stream_ok(self, stream: str) -> bool:
+        return any(stream in (c.id, f"{c.id}_sub") for c in self.cfg.cameras)
+
+    async def live_mjpeg(self, req: web.Request) -> web.StreamResponse:
+        """Continuous picture stream (multipart/x-mixed-replace) for one camera."""
+        stream = req.match_info["stream"]
+        if not self._stream_ok(stream):
+            raise web.HTTPNotFound()
+        resp = web.StreamResponse(headers={
+            "Content-Type": "multipart/x-mixed-replace; boundary=frame",
+            "Cache-Control": "no-store", "X-Accel-Buffering": "no"})
+        await resp.prepare(req)
+        last = 0.0
+        try:
+            while True:
+                prod = self.live.get(stream)            # keeps the producer alive while we stream
+                frame, last = await prod.next_frame(last, timeout=10)
+                if frame is None:
+                    continue
+                await resp.write(b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: "
+                                 + str(len(frame)).encode() + b"\r\n\r\n" + frame + b"\r\n")
+        except (ConnectionResetError, asyncio.CancelledError, RuntimeError):
+            pass
+        return resp
+
+    async def live_jpg(self, req: web.Request) -> web.Response:
+        stream = req.match_info["stream"]
+        if not self._stream_ok(stream):
+            raise web.HTTPNotFound()
+        prod = self.live.get(stream)
+        frame, at = (prod.latest, prod.latest_at) if prod.latest and time.time() - prod.latest_at < 5 \
+            else await prod.next_frame(prod.latest_at, timeout=12)
+        if not frame:
+            return web.Response(status=504, text=prod.error or "no picture yet")
+        return web.Response(body=frame, content_type="image/jpeg",
+                            headers={"Cache-Control": "no-store", "X-Frame-Time": f"{at:.2f}"})
+
+    async def h264(self, req: web.Request) -> web.StreamResponse:
+        """A recorded segment re-encoded to H.264 (1280 px) on the fly, from offset ss, as fragmented MP4."""
+        rel = req.query.get("path", "")
+        ss = max(0.0, float(req.query.get("ss", 0)))
+        root = os.path.realpath(self.cfg.storage_path)
+        full = os.path.realpath(os.path.join(root, rel))
+        if not full.startswith(root + os.sep) or not os.path.isfile(full):
+            raise web.HTTPNotFound()
+        resp = web.StreamResponse(headers={"Content-Type": "video/mp4", "Cache-Control": "no-store"})
+        async with self._h264_sem:
+            proc = await asyncio.create_subprocess_exec(
+                "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-ss", f"{ss:.2f}", "-i", full,
+                "-an", "-vf", "scale=1280:-2", "-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency",
+                "-g", "25", "-pix_fmt", "yuv420p",
+                "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1",
+                stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+            try:
+                await resp.prepare(req)
+                while True:
+                    chunk = await proc.stdout.read(65536)
+                    if not chunk:
+                        break
+                    await resp.write(chunk)
+            except (ConnectionResetError, asyncio.CancelledError, RuntimeError):
+                pass
+            finally:
+                if proc.returncode is None:
+                    proc.kill()
+                await proc.wait()
+        return resp
 
     async def api_hours(self, req: web.Request) -> web.Response:
         return web.json_response(self.store.days(req.query.get("camera", "")))
