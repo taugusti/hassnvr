@@ -64,6 +64,21 @@ function loadInto(img, url, timeout = 15000) {
   });
 }
 
+/* load a recorded frame and its real time (X-Frame-Time) */
+async function loadFrame(img, url) {
+  try {
+    const r = await fetch(url);
+    if (!r.ok) return null;
+    const ts = parseFloat(r.headers.get("X-Frame-Time"));
+    const blob = await r.blob();
+    const obj = URL.createObjectURL(blob);
+    await new Promise((res) => { img.onload = res; img.onerror = res; img.src = obj; });
+    if (img._obj) URL.revokeObjectURL(img._obj);
+    img._obj = obj;
+    return isFinite(ts) ? ts : 0;
+  } catch (e) { return null; }
+}
+
 /* ---------------- video: wall + single camera, live + recordings ---------------- */
 const Video = {
   mode: "wall", cam: null, sel: null, live: true, t: now(), playing: false, rate: 1,
@@ -124,11 +139,19 @@ const Video = {
     }, { passive: false });
     cv.addEventListener("wheel", (e) => {
       e.preventDefault();
-      // gentle, proportional zoom: one mouse-wheel notch (~100) ≈ 28 %, touchpads give small steps
-      const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;          // lines -> pixels
-      const factor = Math.exp(Math.max(-100, Math.min(100, dy)) * 0.0025);
-      const span = Math.max(300, Math.min(86400, (this.view[1] - this.view[0]) * factor));
-      this.zoomAt(span, this.xToTime(e.offsetX), e.offsetX / cv.clientWidth);
+      const W = cv.clientWidth, span0 = this.view[1] - this.view[0];
+      const k = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1;          // lines/pages -> pixels
+      const dx = e.deltaX * k, dy = e.deltaY * k;
+      // touchpad: many small, often fractional steps; mouse wheel: big whole steps (100/120)
+      const mouseWheel = Math.abs(dy) >= 50 && Number.isInteger(e.deltaY) && Math.abs(dx) < 1;
+      if (!mouseWheel && Math.abs(dx) > Math.abs(dy)) {                         // sideways swipe = move
+        this.zoomAt(span0, this.view[0] + (dx / W) * span0, 0);
+        return;
+      }
+      const coef = mouseWheel ? 0.0025 : (e.ctrlKey ? 0.004 : 0.0006);          // ctrlKey = pinch on touchpad
+      const factor = Math.exp(Math.max(-100, Math.min(100, dy)) * coef);
+      const span = Math.max(300, Math.min(86400, span0 * factor));
+      this.zoomAt(span, this.xToTime(e.offsetX), e.offsetX / W);
     }, { passive: false });
     for (const v of this.vids) {
       v.addEventListener("timeupdate", () => { if (v === this.vids[this.idx]) this.onVideoTime(); });
@@ -208,10 +231,12 @@ const Video = {
       img.addEventListener("load", () => { img.style.visibility = ""; });
       const msg = el("div", { class: "msg" }, "henter billede …");
       const age = el("div", { class: "age" });
-      const max = el("button", { class: "maxbtn", title: "Vis stort (dobbeltklik)", onclick: (e) => { e.stopPropagation(); this.openCam(c.id, this.live ? null : this.t); } }, "⤢");
-      const tile = el("div", { class: "tile" + (this.sel === c.id ? " selected" : ""), title: `${c.name} – klik: vælg (hændelser og tidslinje for dette kamera) · dobbeltklik: stort billede`,
+      let tile;
+      const startAt = () => { if (this.live) return null; const s = parseFloat(tile.dataset.shown); return isFinite(s) && s > 0 ? s : this.t; };
+      const max = el("button", { class: "maxbtn", title: "Vis stort (dobbeltklik)", onclick: (e) => { e.stopPropagation(); this.openCam(c.id, startAt()); } }, "⤢");
+      tile = el("div", { class: "tile" + (this.sel === c.id ? " selected" : ""), title: `${c.name} – klik: vælg (hændelser og tidslinje for dette kamera) · dobbeltklik: stort billede`,
         onclick: () => this.select(this.sel === c.id ? null : c.id),
-        ondblclick: () => this.openCam(c.id, this.live ? null : this.t) },
+        ondblclick: () => this.openCam(c.id, startAt()) },
         img, msg, el("div", { class: "name" }, c.name), age, max);
       tile.dataset.id = c.id;
       wall.append(tile);
@@ -224,11 +249,12 @@ const Video = {
     let lastOk = 0;
     while (gen === this.gen && this.active) {
       const live = this.live, t = Math.floor(this.t);
-      const url = live ? `go2rtc/api/frame.jpeg?src=${encodeURIComponent(c.live)}&_=${Date.now()}`
-                       : `api/frame?camera=${encodeURIComponent(c.id)}&t=${t}&w=640`;
-      const ok = await loadInto(img, url);
+      let ok, shown = null;
+      if (live) ok = await loadInto(img, `go2rtc/api/frame.jpeg?src=${encodeURIComponent(c.live)}&_=${Date.now()}`);
+      else { shown = await loadFrame(img, `api/frame?camera=${encodeURIComponent(c.id)}&t=${t}&w=640`); ok = shown !== null; }
       if (gen !== this.gen) return;
-      if (ok) { lastOk = Date.now(); msg.textContent = ""; msg.style.display = "none"; img.style.opacity = 1; age.textContent = live ? "" : fmtTime(t); }
+      img.parentElement.dataset.shown = ok && !live ? shown : "";
+      if (ok) { lastOk = Date.now(); msg.textContent = ""; msg.style.display = "none"; img.style.opacity = 1; img.style.visibility = ""; age.textContent = live ? "" : fmtTime(shown || t); }
       else if (!live) { msg.textContent = "ingen optagelse på dette tidspunkt"; msg.style.display = ""; img.style.opacity = .15; age.textContent = ""; }
       else if (Date.now() - lastOk > 20000) { msg.textContent = c.recorder && c.check && !c.check.ok ? `ingen forbindelse: ${c.check.error}` : "ingen forbindelse – prøver igen"; msg.style.display = ""; img.style.opacity = .3; }
       await sleep(live ? (ok ? 2000 : 6000) : 900);
@@ -261,7 +287,7 @@ const Video = {
     const gen = ++this.gen;
     this.updateBadges();
     if (this.live) this.singleLive(gen);
-    else this.seek(this.t, true);
+    else this.seek(this.t, this.playing);
   },
   singleLive(gen) {
     const c = this.camera(); if (!c) return;
@@ -295,9 +321,8 @@ const Video = {
     const c = this.camera();
     while (gen === this.gen && this.active && c) {
       const live = this.live;
-      const url = live ? `go2rtc/api/frame.jpeg?src=${encodeURIComponent(c.main)}&_=${Date.now()}`
-                       : `api/frame?camera=${encodeURIComponent(c.id)}&t=${Math.floor(this.t)}&w=1280`;
-      const ok = await loadInto(img, url);
+      const ok = live ? await loadInto(img, `go2rtc/api/frame.jpeg?src=${encodeURIComponent(c.main)}&_=${Date.now()}`)
+                      : (await loadFrame(img, `api/frame?camera=${encodeURIComponent(c.id)}&t=${Math.floor(this.t)}&w=1280`)) !== null;
       if (gen !== this.gen) return;
       $("#v-msg").classList.toggle("hidden", ok);
       if (!ok) $("#v-msg").textContent = live ? "ingen forbindelse – prøver igen" : "ingen optagelse på dette tidspunkt";

@@ -4,6 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import os
 import signal
 import sys
@@ -267,16 +268,20 @@ class App:
         if not seg:
             return web.Response(status=404, text="no recording")
         key = (seg["path"], round(t - seg["start"]), w)
-        data = self._frame_cache.get(key)
-        if data is None:
+        hit = self._frame_cache.get(key)
+        if hit is None:
             async with self._frame_sem:
-                data = await _extract_frame(os.path.join(self.cfg.storage_path, seg["path"]), t - seg["start"], w)
+                data, pts = await _extract_frame(os.path.join(self.cfg.storage_path, seg["path"]), t - seg["start"], w)
             if not data:
                 return web.Response(status=404, text="no frame")
-            self._frame_cache[key] = data
+            hit = (data, seg["start"] + pts if pts is not None else t)
+            self._frame_cache[key] = hit
             while len(self._frame_cache) > 300:
                 self._frame_cache.pop(next(iter(self._frame_cache)))
-        return web.Response(body=data, content_type="image/jpeg", headers={"Cache-Control": "max-age=3600"})
+        data, frame_time = hit
+        # X-Frame-Time: the real time of the picture (nearest key frame at or before t)
+        return web.Response(body=data, content_type="image/jpeg",
+                            headers={"Cache-Control": "max-age=3600", "X-Frame-Time": f"{frame_time:.2f}"})
 
     async def api_hours(self, req: web.Request) -> web.Response:
         return web.json_response(self.store.days(req.query.get("camera", "")))
@@ -331,17 +336,19 @@ class App:
         return client
 
 
-async def _extract_frame(path: str, offset: float, width: int) -> bytes | None:
+async def _extract_frame(path: str, offset: float, width: int) -> tuple[bytes | None, float | None]:
+    """Nearest key frame at or before offset (fast); also returns that frame's time in the file."""
     try:
         proc = await asyncio.create_subprocess_exec(
-            "ffmpeg", "-hide_banner", "-loglevel", "error", "-noaccurate_seek", "-skip_frame", "nokey",
-            "-ss", f"{max(0.0, offset):.2f}", "-i", path, "-frames:v", "1", "-vf", f"scale={width}:-2",
+            "ffmpeg", "-hide_banner", "-loglevel", "info", "-noaccurate_seek", "-skip_frame", "nokey", "-copyts",
+            "-ss", f"{max(0.0, offset):.2f}", "-i", path, "-frames:v", "1", "-vf", f"scale={width}:-2,showinfo",
             "-q:v", "5", "-f", "image2", "-c:v", "mjpeg", "pipe:1",
-            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
-        out, _ = await asyncio.wait_for(proc.communicate(), 20)
-        return out or None
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        out, err = await asyncio.wait_for(proc.communicate(), 20)
+        m = re.search(rb"pts_time:\s*(-?[0-9.]+)", err or b"")
+        return (out or None), (float(m.group(1)) if m else None)
     except (asyncio.TimeoutError, OSError):
-        return None
+        return None, None
 
 
 def _write(path: str, data: bytes) -> None:
