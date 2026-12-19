@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.6
+- Enlarging a camera is near-instant: the browser is asked up front whether it can play H.265; if not (most Windows Chrome/Edge and many phones), pictures are used right away instead of waiting 6–7 s for a video that never starts. The tile's picture is shown immediately while the big one loads.
+- The clock no longer runs while a camera/picture is loading – after a jump or enlarging you start exactly where you were.
+- Nothing runs while the page/app is not visible (no picture requests, clock paused); it resumes when you come back. Saves CPU on the NVR host.
+
 ## 0.4.5
 - The badge on an enlarged camera only says "● LIVE" (or "OPTAGELSE"), without "· billeder".
 

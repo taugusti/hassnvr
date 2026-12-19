@@ -64,6 +64,14 @@ function loadInto(img, url, timeout = 15000) {
   });
 }
 
+/* can this browser play H.265 in MP4 / MSE? (most Chrome/Edge on Windows without HW support: no) */
+const HEVC_TYPE = 'video/mp4; codecs="hvc1.1.6.L153.B0"';
+const HEVC_OK = (() => {
+  try { return !!((window.MediaSource && MediaSource.isTypeSupported(HEVC_TYPE)) || document.createElement("video").canPlayType(HEVC_TYPE)); }
+  catch (e) { return false; }
+})();
+const hidden = () => document.visibilityState === "hidden";
+
 /* load a recorded frame and its real time (X-Frame-Time) */
 async function loadFrame(img, url) {
   try {
@@ -83,7 +91,7 @@ async function loadFrame(img, url) {
 const Video = {
   mode: "wall", cam: null, sel: null, live: true, t: now(), playing: false, rate: 1,
   day: localMidnight(now()), view: [0, 0], cover: [], segs: [], events: [],
-  gen: 0, active: false, frameMode: false, seg: null, preloaded: null, vids: null, idx: 0, clock: null,
+  gen: 0, active: false, frameMode: false, loading: false, seg: null, preloaded: null, vids: null, idx: 0, clock: null,
 
   init() {
     this.vids = [$("#v0"), $("#v1")];
@@ -172,6 +180,14 @@ const Video = {
     window.addEventListener("resize", () => this.resize());
     for (const [n, c] of [["Optaget", "var(--rec)"], ["Person", "var(--person)"], ["Køretøj", "var(--vehicle)"], ["Dyr", "var(--animal)"], ["Andet", "var(--other)"]])
       $("#legend").append(el("span", {}, el("i", { style: `background:${c}` }), n));
+    document.addEventListener("visibilitychange", () => {
+      if (!this.active) return;
+      if (hidden()) {
+        this.gen++;                                   // stops all picture loops
+        if (this.mode === "single") { for (const v of this.vids) v.pause(); $("#v-live").innerHTML = ""; }
+      } else if (this.mode === "wall") this.renderWall();
+      else this.renderSingle();
+    });
     // playback clock for the wall and for picture mode
     this.clock = setInterval(() => this.tick(0.25), 250);
     setInterval(() => { if (this.active && this.day + 86400 > now()) this.reload(); }, 30000);
@@ -201,7 +217,16 @@ const Video = {
     if (!(history.state && history.state.nvrSingle)) history.pushState({ nvrSingle: id }, "", "#video");
     else history.replaceState({ nvrSingle: id }, "", "#video");
     this.gen++;
-    this.mode = "single"; this.cam = id; this.sel = id; this.frameMode = false;
+    const prevTile = [...document.querySelectorAll(".tile")].find((x) => x.dataset.id === id);
+    const prevImg = prevTile && prevTile.querySelector("img");
+    const placeholder = prevImg && prevImg.style.visibility !== "hidden" && prevImg.src ? prevImg.src : null;
+    const cam = CAMERAS.find((c) => c.id === id);
+    const codec = cam && cam.check && cam.check.codec;
+    this.mode = "single"; this.cam = id; this.sel = id;
+    this.frameMode = (codec === "hevc" && !HEVC_OK) || this.noVideo === true;   // skip a pointless video attempt
+    this.loading = true;
+    const fr = $("#v-frame");
+    if (placeholder) { fr.src = placeholder; fr.classList.remove("hidden"); } else fr.classList.add("hidden");
     document.body.classList.add("mode-single"); document.body.classList.remove("mode-wall");
     $("#wall").innerHTML = ""; $("#wall").classList.add("hidden"); $("#single").classList.remove("hidden"); $("#v-back").classList.remove("hidden");
     this.updateTitle();
@@ -248,12 +273,14 @@ const Video = {
     await sleep(Math.random() * 600);           // spread the requests
     let lastOk = 0;
     while (gen === this.gen && this.active) {
+      if (hidden()) { await sleep(1000); continue; }
       const live = this.live, t = Math.floor(this.t);
       let ok, shown = null;
       if (live) ok = await loadInto(img, `go2rtc/api/frame.jpeg?src=${encodeURIComponent(c.live)}&_=${Date.now()}`);
       else { shown = await loadFrame(img, `api/frame?camera=${encodeURIComponent(c.id)}&t=${t}&w=640`); ok = shown !== null; }
       if (gen !== this.gen) return;
       img.parentElement.dataset.shown = ok && !live ? shown : "";
+      if (!live && ok !== undefined) this.loading = false;   // something (picture or "no recording") is on screen
       if (ok) { lastOk = Date.now(); msg.textContent = ""; msg.style.display = "none"; img.style.opacity = 1; img.style.visibility = ""; age.textContent = live ? "" : fmtTime(shown || t); }
       else if (!live) { msg.textContent = "ingen optagelse på dette tidspunkt"; msg.style.display = ""; img.style.opacity = .15; age.textContent = ""; }
       else if (Date.now() - lastOk > 20000) { msg.textContent = c.recorder && c.check && !c.check.ok ? `ingen forbindelse: ${c.check.error}` : "ingen forbindelse – prøver igen"; msg.style.display = ""; img.style.opacity = .3; }
@@ -275,18 +302,20 @@ const Video = {
   },
 
   /* ---- single camera ---- */
-  stopSingle() {
+  stopSingle(keepPicture) {
     $("#v-live").innerHTML = "";
     for (const v of this.vids) { v.pause(); v.removeAttribute("src"); v.load(); v.classList.add("hidden"); }
-    $("#v-frame").classList.add("hidden");
+    if (!keepPicture) $("#v-frame").classList.add("hidden");
     this.seg = null; this.preloaded = null;
   },
   renderSingle() {
     if (this.mode !== "single") return;
-    this.stopSingle();
+    this.stopSingle(true);
+    this.loading = true;
     const gen = ++this.gen;
     this.updateBadges();
     if (this.live) this.singleLive(gen);
+    else if (this.frameMode) { this.seg = this.segAt(this.t); this.draw(); this.updateTime(); this.frameLoop(gen); }
     else this.seek(this.t, this.playing);
   },
   singleLive(gen) {
@@ -297,6 +326,11 @@ const Video = {
       vs.mode = "mse";
       $("#v-live").append(vs);
       vs.src = wsUrl(c.main);
+      const watch = setInterval(() => {
+        const v = vs.querySelector("video");
+        if (gen !== this.gen) { clearInterval(watch); return; }
+        if (v && v.videoWidth) { clearInterval(watch); this.loading = false; $("#v-frame").classList.add("hidden"); }
+      }, 200);
       // if no video shows within 7 s (e.g. H.265 the browser can't decode), switch to pictures
       setTimeout(() => {
         if (gen !== this.gen) return;
@@ -308,6 +342,7 @@ const Video = {
   useFrames(reason) {
     if (this.mode !== "single") return;
     this.frameMode = true;
+    this.noVideo = true;          // don't try video again in this browser session
     const gen = ++this.gen;
     $("#v-live").innerHTML = "";
     for (const v of this.vids) { v.pause(); v.classList.add("hidden"); }
@@ -321,9 +356,11 @@ const Video = {
     const c = this.camera();
     while (gen === this.gen && this.active && c) {
       const live = this.live;
+      if (hidden()) { await sleep(1000); continue; }
       const ok = live ? await loadInto(img, `go2rtc/api/frame.jpeg?src=${encodeURIComponent(c.main)}&_=${Date.now()}`)
                       : (await loadFrame(img, `api/frame?camera=${encodeURIComponent(c.id)}&t=${Math.floor(this.t)}&w=1280`)) !== null;
       if (gen !== this.gen) return;
+      if (ok) this.loading = false;
       $("#v-msg").classList.toggle("hidden", ok);
       if (!ok) $("#v-msg").textContent = live ? "ingen forbindelse – prøver igen" : "ingen optagelse på dette tidspunkt";
       await sleep(live ? (ok ? 1000 : 4000) : 700);
@@ -346,7 +383,7 @@ const Video = {
       v.classList.remove("hidden");
       v.src = "rec/" + s.path; v.playbackRate = this.rate;
       const gen = this.gen;
-      const onData = () => { v.removeEventListener("loadeddata", onData); clearTimeout(guard); v.currentTime = Math.max(0, offset); v.playbackRate = this.rate; if (play) v.play().catch(() => {}); };
+      const onData = () => { v.removeEventListener("loadeddata", onData); clearTimeout(guard); v.currentTime = Math.max(0, offset); v.playbackRate = this.rate; this.loading = false; $("#v-frame").classList.add("hidden"); if (play) v.play().catch(() => {}); };
       v.addEventListener("loadeddata", onData);
       const guard = setTimeout(() => { if (gen === this.gen && !v.videoWidth && !this.frameMode) this.useFrames("browseren kan ikke afspille videoen"); }, 6000);
     }
@@ -373,9 +410,9 @@ const Video = {
 
   /* ---- time ---- */
   tick(dt) {
-    if (!this.active) return;
+    if (!this.active || hidden()) return;
     const videoDriven = this.mode === "single" && !this.frameMode && !this.live;
-    if (!this.live && this.playing && !videoDriven) {
+    if (!this.live && this.playing && !videoDriven && !this.loading) {
       this.t += dt * this.rate;
       if (this.t >= now() - 3) { this.goLive(); return; }
       if (this.mode === "single") this.seg = this.segAt(this.t);
@@ -391,7 +428,7 @@ const Video = {
     if (autoplay) this.setPlaying(true);
     if (t < this.view[0] || t > this.view[1]) this.zoom(this.view[1] - this.view[0], t);
     this.updateBadges(); this.highlight();
-    if (this.mode === "wall") { if (wasLive) this.renderWall(); this.draw(); this.updateTime(); return; }
+    if (this.mode === "wall") { this.loading = true; if (wasLive) this.renderWall(); this.draw(); this.updateTime(); return; }
     // single camera
     if (wasLive) { $("#v-live").innerHTML = ""; this.gen++; }
     if (this.frameMode) { this.seg = this.segAt(t); this.draw(); this.updateTime(); if (wasLive) this.frameLoop(this.gen); return; }
@@ -613,6 +650,7 @@ const Cams = {
     clearInterval(this.timer);
     this.timer = setInterval(() => {
       if (!$("#view-cameras").classList.contains("active")) { clearInterval(this.timer); return; }
+      if (hidden()) return;
       // new frame for every card that shows a picture (loaded off-screen, swapped when ready)
       document.querySelectorAll(".camcard img[data-live]").forEach((img) => {
         const pre = new Image();
