@@ -74,6 +74,17 @@ class CameraStore:
             self._write()
             return dict(data)
 
+    def rename(self, old: str, new: str) -> bool:
+        with self._lock:
+            ids = {c["id"] for c in self._cams}
+            if old not in ids or new in ids:
+                return False
+            for c in self._cams:
+                if c["id"] == old:
+                    c["id"] = new
+            self._write()
+            return True
+
     def delete(self, cam_id: str) -> bool:
         with self._lock:
             n = len(self._cams)

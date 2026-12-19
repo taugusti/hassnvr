@@ -83,6 +83,10 @@ class Store:
         rows = self._q("SELECT DISTINCT CAST(start/3600 AS INTEGER) AS h FROM segments WHERE camera=?", (camera,))
         return sorted(r["h"] * 3600 for r in rows)
 
+    def rename_camera(self, old: str, new: str) -> None:
+        self._x("UPDATE segments SET camera=? WHERE camera=?", (new, old))
+        self._x("UPDATE events SET camera=? WHERE camera=?", (new, old))
+
     # events
     def open_event(self, camera: str, label: str, source: str, start: float) -> int:
         return self._x("INSERT INTO events(camera,label,source,start) VALUES(?,?,?,?)",

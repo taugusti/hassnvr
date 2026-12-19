@@ -178,3 +178,16 @@ def test_camera_store_keeps_password_and_ids():
         assert s.cameras[1].name == "Vest" and "admin:pw@" in s.cameras[1].url
         assert cs.delete("ost") and not cs.delete("ost")
         assert len(cameras.CameraStore(os.path.join(tmp, "c.json")).list()) == 1
+
+
+def test_store_rename_moves_recordings():
+    import cameras
+    with tempfile.TemporaryDirectory() as tmp:
+        cs = cameras.CameraStore(os.path.join(tmp, "c.json"))
+        cs.replace_all([{"id": "indkorsel", "name": "Dørklokke", "host": "10.0.0.9"}])
+        st = Store(os.path.join(tmp, "db"))
+        st.add_segment("indkorsel", 1, 2, "indkorsel/x.mp4", 10)
+        assert cs.rename("indkorsel", "dorklokke") and not cs.rename("nope", "x")
+        st.rename_camera("indkorsel", "dorklokke")
+        assert st.segments("dorklokke", 0, 5)[0]["path"] == "indkorsel/x.mp4"
+        assert cs.list()[0]["id"] == "dorklokke"

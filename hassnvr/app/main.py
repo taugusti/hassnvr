@@ -135,6 +135,7 @@ class App:
             web.post("/api/config/cameras", self.cfg_save),
             web.post("/api/config/test", self.cfg_test),
             web.delete("/api/config/cameras/{id}", self.cfg_delete),
+            web.post("/api/config/rename", self.cfg_rename),
             web.get("/rec/{path:.+}", self.recording),
             web.get("/go2rtc/{tail:.*}", self.go2rtc_proxy),
             web.static("/static", WEB_DIR),
@@ -184,10 +185,30 @@ class App:
         data = await req.json()
         if not (data.get("host") or data.get("url")):
             return web.json_response({"error": "IP-adresse mangler"}, status=400)
+        key = (data.get("host") or settings_mod.host_of(data.get("url") or "")).strip()
+        for c in self.cams.list():
+            other = (c.get("host") or settings_mod.host_of(c.get("url") or "")).strip()
+            if c["id"] != data.get("id") and other == key:
+                return web.json_response(
+                    {"error": f"IP-adressen {key} bruges allerede af kameraet \"{c.get('name') or other}\""},
+                    status=409)
         saved = self.cams.save(data)
         await self.apply_cameras()
         saved.pop("password", None)
         return web.json_response(saved)
+
+    async def cfg_rename(self, req: web.Request) -> web.Response:
+        """Repair: give a camera a new internal id (its recordings follow)."""
+        data = await req.json()
+        old, new = data.get("from", ""), settings_mod.slugify(data.get("to", ""))
+        if not self.cams.rename(old, new):
+            return web.json_response({"error": "unknown id or new id already used"}, status=400)
+        rec = self.recorders.pop(old, None)
+        if rec:
+            await rec.stop()
+        self.store.rename_camera(old, new)
+        await self.apply_cameras()
+        return web.json_response({"ok": True, "from": old, "to": new})
 
     async def cfg_delete(self, req: web.Request) -> web.Response:
         if not self.cams.delete(req.match_info["id"]):

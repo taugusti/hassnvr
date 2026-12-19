@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.1
+- Fix: clicking another camera while "Gem" was testing made the next save overwrite the previous camera. The camera list is now locked while testing/saving, and the form can no longer be re-pointed after a save.
+- Two cameras can no longer have the same IP address (the server refuses it with a clear message).
+- Repair endpoint `POST api/config/rename {from,to}` gives a camera a new internal id; its recordings follow.
+
 ## 0.3.0
 - Cameras are managed in the NVR itself (new **Kameraer** page) instead of the add-on configuration: add, edit, delete – changes apply immediately without restart.
 - **Test forbindelse** (and Gem) shows a live picture from the camera with codec/resolution and substream status, or the reason it fails.

@@ -422,7 +422,9 @@ const Cams = {
     }
   },
   edit(c) {
+    if (this.saving) return;   // do not switch camera while a test/save is running
     this.editing = c;
+    this.session = (this.session || 0) + 1;
     $("#cam-form").classList.remove("hidden");
     $("#cam-form-title").textContent = c ? `Ret kamera: ${c.name || c.host}` : "Tilføj kamera";
     for (const f of F) $("#f-" + f).value = c ? (c[f] ?? "") : "";
@@ -447,7 +449,9 @@ const Cams = {
     return d;
   },
   busy(b, text) {
-    for (const id of ["#f-test", "#f-save", "#f-delete"]) $(id).disabled = b;
+    for (const id of ["#f-test", "#f-save", "#f-delete", "#cam-add"]) $(id).disabled = b;
+    $("#cam-list").style.pointerEvents = b ? "none" : "";
+    $("#cam-list").style.opacity = b ? ".5" : "";
     if (text) { const r = $("#f-result"); r.classList.remove("hidden"); r.innerHTML = `<span class="muted">${text}</span>`; }
   },
   show(res) {
@@ -464,20 +468,26 @@ const Cams = {
     return res.ok;
   },
   async test() {
+    this.saving = true;
     this.busy(true, "Tester forbindelsen og henter et billede … (op til 30 s)");
     try { return this.show(await post("api/config/test", this.data())); }
     catch (e) { return this.show({ ok: false, error: e.message }); }
-    finally { this.busy(false); }
+    finally { this.busy(false); this.saving = false; }
   },
   async save() {
     const d = this.data();
+    const session = this.session;
     if (!d.host && !d.url) { this.show({ ok: false, error: "IP-adresse mangler" }); return; }
+    this.saving = true;
+    try {
     let ok = true;
     if (d.enabled !== false) ok = await this.test();
+    if (session !== this.session) return;
     if (!ok && !confirm("Kameraet virker ikke med disse indstillinger. Gem alligevel?")) return;
     this.busy(true);
     try {
       const saved = await post("api/config/cameras", d);
+      if (session !== this.session) return;
       this.editing = { ...saved, has_password: true };
       $("#f-result").prepend(el("div", { class: "ok" }, "Gemt – kameraet optager nu" + (ok ? "." : " (når det kan nås).")));
       $("#cam-form-title").textContent = `Ret kamera: ${saved.name || saved.host}`;
@@ -487,6 +497,7 @@ const Cams = {
       Playback.refreshCameras();
     } catch (e) { this.show({ ok: false, error: "Kunne ikke gemme: " + e.message }); }
     finally { this.busy(false); }
+    } finally { this.saving = false; }
   },
   async remove() {
     const c = this.editing; if (!c) return;
