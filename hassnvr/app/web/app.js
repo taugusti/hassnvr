@@ -391,6 +391,7 @@ const post = async (path, body, method = "POST") => {
 };
 const F = ["name", "host", "type", "username", "password", "record", "rtsp_port", "url", "sub_url", "events", "bridge_camera"];
 const Cams = {
+  lastTest: {}, timer: null,
   list: [], editing: null, defUser: "", baseline: "", busyState: null, session: 0,
   init() {
     $("#cam-add").onclick = () => this.edit(null);
@@ -411,21 +412,54 @@ const Cams = {
     if (!this.list.length) box.append(el("div", { class: "muted" }, "Ingen kameraer endnu – tryk \"Tilføj kamera\"."));
     for (const c of this.list) {
       const st = live.find((x) => x.id === c.id);
-      const k = st && st.check;
+      const lt = this.lastTest[c.id];
+      const k = (st && st.check) || (lt && lt.res);
       const state = c.enabled === false ? el("span", { class: "muted" }, "slået fra")
         : !c.has_password && !cfg.has_default_password ? el("span", { class: "bad" }, "⚠ mangler kodeord")
         : !k ? el("span", { class: "muted" }, "tester…")
         : k.ok ? el("span", { class: "ok" }, `✅ ${k.codec.toUpperCase()} ${k.width}×${k.height}`)
         : el("span", { class: "bad" }, "❌ " + k.error);
       const thumb = el("div", { class: "thumb" });
-      if (st && k && k.ok) thumb.append(el("img", { src: `go2rtc/api/frame.jpeg?src=${encodeURIComponent(st.live)}&t=${Date.now()}`, loading: "lazy" }));
-      else thumb.append(c.host || "");
+      if (k && k.ok && c.enabled !== false) {
+        const img = el("img", { alt: c.name || c.host });
+        // show the picture from the test right away, then live frames from go2rtc
+        if (lt && lt.res.image) img.src = lt.res.image;
+        img.dataset.live = `go2rtc/api/frame.jpeg?src=${encodeURIComponent(st ? st.live : c.id)}`;
+        if (!img.src) img.src = img.dataset.live + "&t=" + Date.now();
+        thumb.append(img);
+      } else thumb.append(c.host || "");
       const card = el("div", { class: "camcard" + (this.editing && this.editing.id === c.id ? " selected" : ""), onclick: () => this.edit(c) }, thumb,
         el("div", { class: "meta" }, el("strong", {}, c.name || c.host || c.url),
           el("div", { class: "sub" }, [c.name ? c.host : "", c.type || "RTSP", { continuous: "optager hele tiden", events: "optager ved hændelser", off: "optager ikke" }[c.record || "continuous"]].filter(Boolean).join(" · ")),
           el("div", {}, state)));
       card.dataset.id = c.id;
       box.append(card);
+    }
+    this.startRefresh();
+  },
+  startRefresh() {
+    clearInterval(this.timer);
+    this.timer = setInterval(() => {
+      if (!$("#view-cameras").classList.contains("active")) { clearInterval(this.timer); return; }
+      // new frame for every card that shows a picture (loaded off-screen, swapped when ready)
+      document.querySelectorAll(".camcard img[data-live]").forEach((img) => {
+        const pre = new Image();
+        pre.onload = () => { img.src = pre.src; };
+        pre.src = img.dataset.live + "&t=" + Date.now();
+      });
+      // pick up background check results (e.g. a camera that just got a password)
+      if (!this.busyState) this.refreshStatus();
+    }, 5000);
+  },
+  async refreshStatus() {
+    const live = await api("api/cameras").catch(() => null);
+    if (!live) return;
+    CAMERAS = live;
+    for (const card of document.querySelectorAll(".camcard")) {
+      const st = live.find((x) => x.id === card.dataset.id);
+      const hadPic = !!card.querySelector("img");
+      const ok = st && st.check && st.check.ok;
+      if (st && st.check && (!!ok !== hadPic)) { await this.load(); return; }  // status changed: redraw
     }
   },
 
@@ -496,6 +530,7 @@ const Cams = {
   setBusy(b) { this.busyState = b; this.refresh(); },
 
   show(res) {
+    this.lastResult = res;
     const r = $("#f-result"); r.classList.remove("hidden"); r.innerHTML = "";
     if (res.ok) {
       r.append(el("div", { class: "ok" }, `✅ Forbindelse OK – ${res.codec.toUpperCase()} ${res.width}×${res.height}`));
@@ -524,9 +559,11 @@ const Cams = {
       if (d.enabled !== false) ok = await this.runTest("test-save");
       if (session !== this.session) return;
       if (!ok) { this.setBusy(null); if (!confirm("Kameraet svarer ikke med disse indstillinger (se fejlen). Gem alligevel?")) return; }
+      const testRes = this.lastResult;
       this.setBusy("save");
       const saved = await post("api/config/cameras", d);
       if (session !== this.session) return;
+      if (testRes) this.lastTest[saved.id] = { res: testRes, at: Date.now() };
       this.editing = { ...saved, has_password: !!(d.password || (this.editing && this.editing.has_password)) };
       $("#f-password").value = "";
       this.baseline = this.snapshot();

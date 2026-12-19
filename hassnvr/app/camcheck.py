@@ -132,7 +132,16 @@ class CamCheck:
 
     async def run(self, http: aiohttp.ClientSession) -> None:
         """First check shortly after start, then re-check failing cameras every 2 minutes."""
-        await asyncio.sleep(8)
+        missing = [c for c in self.settings.cameras if c.id not in self.results]
+        if missing and self.results:
+            # hot-applied change: test the new/changed cameras first, quickly
+            await asyncio.sleep(3)
+            for cam, res in zip(missing, await asyncio.gather(*(self._check(http, c) for c in missing))):
+                self.results[cam.id] = res
+            await self.notify_if_changed(http)
+            await asyncio.sleep(30)
+        else:
+            await asyncio.sleep(8)
         await self.check_all(http)
         await self.notify_if_changed(http)
         while True:

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.3
+- Camera cards update by themselves: right after "Gem" the card shows the picture and ✅ from the test; pictures refresh every 5 s and status changes are picked up without clicking.
+- A changed camera forgets its old check result (no stale "forkert brugernavn") and is re-checked within seconds instead of waiting for the full round.
+
 ## 0.3.2
 - Clearer camera form: the save button is greyed out until something has changed since the last save, and says what it does ("Tilføj kamera" / "Gem ændringer" → "Tester…" → "Gemmer…"). A status line shows *Ingen ændringer*, *● Ikke gemte ændringer* or *✓ Gemt*.
 - "Test forbindelse" renamed to "Vis billede" (shows a picture without saving). Close asks before discarding unsaved changes; the selected camera is highlighted.

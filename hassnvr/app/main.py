@@ -107,6 +107,7 @@ class App:
             new = {c.id: c for c in self.cfg.cameras}
             changed = [cid for cid in old if cid not in new or old[cid] != new[cid]]
             for cid in changed:
+                self.check.results.pop(cid, None)
                 rec = self.recorders.pop(cid, None)
                 if rec:
                     await rec.stop()
