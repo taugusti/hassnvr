@@ -94,7 +94,14 @@ const Video = {
     cv.addEventListener("click", (e) => this.seek(this.xToTime(e.offsetX)));
     cv.addEventListener("mousemove", (e) => { this.hover = this.xToTime(e.offsetX); this.draw(); });
     cv.addEventListener("mouseleave", () => { this.hover = null; this.draw(); });
-    cv.addEventListener("wheel", (e) => { e.preventDefault(); const span = this.view[1] - this.view[0]; this.zoom(Math.max(300, Math.min(86400, span * (e.deltaY > 0 ? 1.5 : 1 / 1.5))), this.xToTime(e.offsetX)); }, { passive: false });
+    cv.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      // gentle, proportional zoom: one mouse-wheel notch (~100) ≈ 28 %, touchpads give small steps
+      const dy = e.deltaMode === 1 ? e.deltaY * 33 : e.deltaY;          // lines -> pixels
+      const factor = Math.exp(Math.max(-100, Math.min(100, dy)) * 0.0025);
+      const span = Math.max(300, Math.min(86400, (this.view[1] - this.view[0]) * factor));
+      this.zoomAt(span, this.xToTime(e.offsetX), e.offsetX / cv.clientWidth);
+    }, { passive: false });
     for (const v of this.vids) {
       v.addEventListener("timeupdate", () => { if (v === this.vids[this.idx]) this.onVideoTime(); });
       v.addEventListener("ended", () => { if (v === this.vids[this.idx]) this.nextSegment(); });
@@ -403,6 +410,15 @@ const Video = {
       const ev = this.events.find((e) => e.start == r.dataset.start);
       r.classList.toggle("current", !this.live && !!ev && t >= ev.start - 5 && t <= (ev.end || ev.start) + 5);
     }
+  },
+  /* zoom keeping time t at the same place (fraction f of the width) under the mouse */
+  zoomAt(span, t, f) {
+    let a = t - span * f;
+    a = Math.max(this.day - 3600, Math.min(a, this.day + 86400 + 3600 - span));
+    this.view = [a, a + span];
+    const opt = [...$("#v-zoom").options].map((o) => +o.value).reduce((p, v) => Math.abs(v - span) < Math.abs(p - span) ? v : p);
+    $("#v-zoom").value = String(opt);
+    this.draw();
   },
   zoom(span, center) {
     const c = center ?? this.cur();

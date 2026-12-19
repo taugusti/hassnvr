@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.2
+- Timeline zoom with the scroll wheel is much gentler and proportional to the scroll (touchpads no longer jump), and the time under the mouse stays in place while zooming.
+
 ## 0.4.1
 - go2rtc config is written as block YAML so go2rtc can update it when a camera is added/changed via its API (the JSON file made go2rtc answer HTTP 400 and the NVR fell back to restarting go2rtc, pausing all recordings briefly). go2rtc's answer is now logged if it still refuses.
 
