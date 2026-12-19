@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.0
+- Cameras are managed in the NVR itself (new **Kameraer** page) instead of the add-on configuration: add, edit, delete – changes apply immediately without restart.
+- **Test forbindelse** (and Gem) shows a live picture from the camera with codec/resolution and substream status, or the reason it fails.
+- Cameras from the 0.2.0 add-on configuration are imported on first start. Stored in `/data/cameras.json` (included in backups); passwords are never sent back to the browser.
+
 ## 0.2.0
 - Shorter camera config: `host` (IP) + `type` (milesight/hikvision/reolink) instead of full RTSP URLs; `url`/`sub_url` still work and win if set.
 - `name` is optional – the IP is used when it is empty.

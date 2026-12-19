@@ -43,8 +43,10 @@ function show(view) {
   document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + view));
   if (view === "live") Live.start(); else Live.stop();
+  if (view === "live" && !CAMERAS.length) { show("cameras"); return; }
   if (view === "events") Events.load();
   if (view === "status") Status.load();
+  if (view === "cameras") Cams.load();
   if (view === "playback") Playback.resize();
   history.replaceState(null, "", "#" + view);
 }
@@ -102,12 +104,18 @@ const Playback = {
   view: [0, 86400], cur: null, seg: null, playing: false, rate: 1,
   vids: [$("#v0"), $("#v1")], active: 0, preloaded: null,
 
-  init() {
+  refreshCameras() {
     const sel = $("#pb-camera");
     sel.innerHTML = "";
     for (const c of CAMERAS) sel.append(el("option", { value: c.id }, c.name));
+    if (!CAMERAS.some((c) => c.id === this.cam)) this.cam = CAMERAS[0] && CAMERAS[0].id;
+    if (this.cam) sel.value = this.cam;
+  },
+
+  init() {
+    const sel = $("#pb-camera");
+    this.refreshCameras();
     sel.onchange = () => { this.cam = sel.value; this.reload(true); };
-    this.cam = CAMERAS[0] && CAMERAS[0].id;
     $("#pb-date").value = dateInputValue(this.day);
     $("#pb-date").onchange = () => { const [y, m, d] = $("#pb-date").value.split("-").map(Number); this.day = new Date(y, m - 1, d).getTime() / 1000; this.reload(true); };
     $("#pb-prevday").onclick = () => this.shiftDay(-1);
@@ -374,6 +382,121 @@ const Events = {
   },
 };
 
+/* ---------------- cameras (configuration) ---------------- */
+const post = async (path, body, method = "POST") => {
+  const r = await fetch(path, { method, headers: { "Content-Type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(j.error || r.status);
+  return j;
+};
+const F = ["name", "host", "type", "username", "password", "record", "rtsp_port", "url", "sub_url", "events", "bridge_camera"];
+const Cams = {
+  list: [], editing: null, defUser: "",
+  init() {
+    $("#cam-add").onclick = () => this.edit(null);
+    $("#f-cancel").onclick = () => this.close();
+    $("#f-test").onclick = () => this.test();
+    $("#f-save").onclick = () => this.save();
+    $("#f-delete").onclick = () => this.remove();
+  },
+  async load() {
+    const [cfg, live] = await Promise.all([api("api/config/cameras"), api("api/cameras")]);
+    this.list = cfg.cameras; this.defUser = cfg.default_username || "admin";
+    CAMERAS = live;
+    const box = $("#cam-list"); box.innerHTML = "";
+    if (!this.list.length) box.append(el("div", { class: "muted" }, "Ingen kameraer endnu – tryk \"Tilføj kamera\"."));
+    for (const c of this.list) {
+      const st = live.find((x) => x.id === c.id);
+      const k = st && st.check;
+      const state = c.enabled === false ? el("span", { class: "muted" }, "slået fra")
+        : !k ? el("span", { class: "muted" }, "tester…")
+        : k.ok ? el("span", { class: "ok" }, `✅ ${k.codec.toUpperCase()} ${k.width}×${k.height}`)
+        : el("span", { class: "bad" }, "❌ " + k.error);
+      const thumb = el("div", { class: "thumb" });
+      if (st && k && k.ok) thumb.append(el("img", { src: `go2rtc/api/frame.jpeg?src=${encodeURIComponent(st.live)}&t=${Date.now()}`, loading: "lazy" }));
+      else thumb.append(c.host || "");
+      box.append(el("div", { class: "camcard", onclick: () => this.edit(c) }, thumb,
+        el("div", { class: "meta" }, el("strong", {}, c.name || c.host || c.url),
+          el("div", { class: "sub" }, [c.name ? c.host : "", c.type || "RTSP", { continuous: "optager hele tiden", events: "optager ved hændelser", off: "optager ikke" }[c.record || "continuous"]].filter(Boolean).join(" · ")),
+          el("div", {}, state))));
+    }
+  },
+  edit(c) {
+    this.editing = c;
+    $("#cam-form").classList.remove("hidden");
+    $("#cam-form-title").textContent = c ? `Ret kamera: ${c.name || c.host}` : "Tilføj kamera";
+    for (const f of F) $("#f-" + f).value = c ? (c[f] ?? "") : "";
+    if (!c) { $("#f-type").value = "milesight"; $("#f-record").value = "continuous"; $("#f-username").value = this.defUser; }
+    if (c && c.type === undefined) $("#f-type").value = "";
+    if (c && !c.record) $("#f-record").value = "continuous";
+    $("#f-password").placeholder = c && c.has_password ? "uændret (gemt)" : "";
+    $("#f-audio").checked = !!(c && c.audio);
+    $("#f-enabled").checked = !(c && c.enabled === false);
+    $("#f-delete").classList.toggle("hidden", !c);
+    $("#f-result").classList.add("hidden");
+    $("#cam-form").scrollIntoView({ behavior: "smooth" });
+    $("#f-host").focus();
+  },
+  close() { $("#cam-form").classList.add("hidden"); this.editing = null; },
+  data() {
+    const d = {};
+    for (const f of F) { const v = $("#f-" + f).value.trim(); if (v) d[f] = f === "rtsp_port" ? +v : v; }
+    d.audio = $("#f-audio").checked;
+    if (!$("#f-enabled").checked) d.enabled = false;
+    if (this.editing) d.id = this.editing.id;
+    return d;
+  },
+  busy(b, text) {
+    for (const id of ["#f-test", "#f-save", "#f-delete"]) $(id).disabled = b;
+    if (text) { const r = $("#f-result"); r.classList.remove("hidden"); r.innerHTML = `<span class="muted">${text}</span>`; }
+  },
+  show(res) {
+    const r = $("#f-result"); r.classList.remove("hidden"); r.innerHTML = "";
+    if (res.ok) {
+      r.append(el("div", { class: "ok" }, `✅ Forbindelse OK – ${res.codec.toUpperCase()} ${res.width}×${res.height}`));
+      if (res.sub) r.append(el("div", { class: res.sub.ok ? "ok" : "bad" }, res.sub.ok ? `✅ Substream OK – ${res.sub.codec.toUpperCase()} ${res.sub.width}×${res.sub.height} (bruges på videovæggen)` : `⚠ Substream virker ikke: ${res.sub.error} – videovæggen bruger hovedstrømmen`));
+      if (res.image) r.append(el("img", { src: res.image, alt: "Billede fra kameraet" }));
+      else r.append(el("div", { class: "muted" }, "(kunne ikke hente et stillbillede)"));
+    } else {
+      r.append(el("div", { class: "bad" }, "❌ " + (res.error || "ukendt fejl")));
+      if (res.url) r.append(el("div", { class: "muted" }, "Prøvede: " + res.url));
+    }
+    return res.ok;
+  },
+  async test() {
+    this.busy(true, "Tester forbindelsen og henter et billede … (op til 30 s)");
+    try { return this.show(await post("api/config/test", this.data())); }
+    catch (e) { return this.show({ ok: false, error: e.message }); }
+    finally { this.busy(false); }
+  },
+  async save() {
+    const d = this.data();
+    if (!d.host && !d.url) { this.show({ ok: false, error: "IP-adresse mangler" }); return; }
+    let ok = true;
+    if (d.enabled !== false) ok = await this.test();
+    if (!ok && !confirm("Kameraet virker ikke med disse indstillinger. Gem alligevel?")) return;
+    this.busy(true);
+    try {
+      const saved = await post("api/config/cameras", d);
+      this.editing = { ...saved, has_password: true };
+      $("#f-result").prepend(el("div", { class: "ok" }, "Gemt – kameraet optager nu" + (ok ? "." : " (når det kan nås).")));
+      $("#cam-form-title").textContent = `Ret kamera: ${saved.name || saved.host}`;
+      $("#f-delete").classList.remove("hidden");
+      $("#f-password").value = ""; $("#f-password").placeholder = "uændret (gemt)";
+      await this.load();
+      Playback.refreshCameras();
+    } catch (e) { this.show({ ok: false, error: "Kunne ikke gemme: " + e.message }); }
+    finally { this.busy(false); }
+  },
+  async remove() {
+    const c = this.editing; if (!c) return;
+    if (!confirm(`Slet kameraet "${c.name || c.host}"? Optagelserne bliver liggende, til oprydningen sletter dem.`)) return;
+    this.busy(true);
+    try { await post("api/config/cameras/" + encodeURIComponent(c.id), null, "DELETE"); this.close(); await this.load(); Playback.refreshCameras(); }
+    finally { this.busy(false); }
+  },
+};
+
 /* ---------------- status ---------------- */
 const Status = {
   async load() {
@@ -414,8 +537,9 @@ const Status = {
   CAMERAS = await api("api/cameras");
   Playback.init();
   Events.init();
+  Cams.init();
   const view = (location.hash || "#live").slice(1);
-  show(["live", "playback", "events", "status"].includes(view) ? view : "live");
+  show(["live", "playback", "events", "cameras", "status"].includes(view) ? view : "live");
   if (view === "playback") Playback.reload(true);
   else Playback.reload(true).catch(() => {});
 })();

@@ -160,3 +160,21 @@ def test_camcheck_explain_and_probe():
                         "sub": {"ok": False, "error": "forkert stream-sti"}}}
     msg = cc.message()
     assert "✅ **A** (10.0.0.1): H264 1920×1080" in msg and "substream" in msg
+
+
+def test_camera_store_keeps_password_and_ids():
+    import cameras
+    with tempfile.TemporaryDirectory() as tmp:
+        cs = cameras.CameraStore(os.path.join(tmp, "c.json"))
+        cs.replace_all([{"name": "Øst", "host": "10.0.0.1", "type": "hikvision"}])
+        a = cs.save({"host": "10.0.0.2", "type": "milesight", "password": "pw", "username": "admin"})
+        assert a["id"] == "10_0_0_2"
+        b = cs.save({"id": a["id"], "name": "Vest", "host": "10.0.0.2", "type": "milesight", "password": ""})
+        assert b["password"] == "pw" and b["id"] == "10_0_0_2"  # id stable on rename, password kept
+        assert [c.get("has_password") for c in cs.public()] == [False, True]
+        assert all("password" not in c for c in cs.public())
+        s = settings.from_dict({"default_password": "d", "default_username": "admin", "cameras": cs.list()})
+        assert [c.id for c in s.cameras] == ["ost", "10_0_0_2"]
+        assert s.cameras[1].name == "Vest" and "admin:pw@" in s.cameras[1].url
+        assert cs.delete("ost") and not cs.delete("ost")
+        assert len(cameras.CameraStore(os.path.join(tmp, "c.json")).list()) == 1

@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import signal
@@ -12,6 +13,7 @@ import aiohttp
 from aiohttp import web
 
 import camcheck
+import cameras as cameras_mod
 import go2rtc
 import ha_events
 import retention
@@ -25,14 +27,26 @@ VERSION = os.environ.get("HASSNVR_VERSION", "dev")
 
 
 class App:
-    def __init__(self, cfg: settings_mod.Settings, db_path: str):
-        self.cfg = cfg
-        self.store = Store(db_path)
+    def __init__(self, options: dict, data_dir: str):
+        self.options = options
+        self.cams = cameras_mod.CameraStore(os.path.join(data_dir, "cameras.json"))
+        if not self.cams.exists():
+            # first start of 0.3.0: take over cameras from the add-on configuration
+            self.cams.replace_all(options.get("cameras") or [])
+            LOG.info("imported %d cameras from the add-on configuration", len(self.cams.list()))
+        self.cfg = self._build_settings()
+        self.store = Store(os.path.join(data_dir, "hassnvr.db"))
         self.recorders: dict[str, Recorder] = {}
-        self.events = ha_events.HaEvents(cfg, self.store, self.snapshot)
-        self.check = camcheck.CamCheck(cfg)
+        self.events = ha_events.HaEvents(self.cfg, self.store, self.snapshot)
+        self.check = camcheck.CamCheck(self.cfg)
+        self._events_task: asyncio.Task | None = None
+        self._check_task: asyncio.Task | None = None
+        self._apply_lock = asyncio.Lock()
         self.http: aiohttp.ClientSession | None = None
         self.started = time.time()
+
+    def _build_settings(self) -> settings_mod.Settings:
+        return settings_mod.from_dict({**self.options, "cameras": self.cams.list()})
 
     # snapshots --------------------------------------------------------------
     async def snapshot(self, cam_id: str, ev_id: int) -> None:
@@ -56,9 +70,14 @@ class App:
     # startup ----------------------------------------------------------------
     async def start(self) -> None:
         self.http = aiohttp.ClientSession()
-        asyncio.create_task(go2rtc.run(self.cfg))
+        asyncio.create_task(go2rtc.run(lambda: self.cfg))
         await asyncio.sleep(2)
-        for cam in self.cfg.cameras:
+        self._start_recorders(self.cfg.cameras)
+        self._restart_watchers()
+        asyncio.create_task(retention.loop(lambda: self.cfg, self.store))
+
+    def _start_recorders(self, cams) -> None:
+        for cam in cams:
             LOG.info("camera %s (%s): record=%s url=%s sub=%s events=%s", cam.name, cam.id, cam.record,
                      settings_mod.redact(cam.url), settings_mod.redact(cam.sub_url) or "-",
                      ", ".join(f"{e.entity_id}={e.label}" for e in cam.events) or "-")
@@ -68,9 +87,34 @@ class App:
                            f"{go2rtc.RTSP}/{cam.id}")
             self.recorders[cam.id] = rec
             asyncio.create_task(rec.run())
-        asyncio.create_task(self.events.run())
-        asyncio.create_task(self.check.run(self.http))
-        asyncio.create_task(retention.loop(self.cfg, self.store))
+
+    def _restart_watchers(self) -> None:
+        for t in (self._events_task, self._check_task):
+            if t:
+                t.cancel()
+        self.events = ha_events.HaEvents(self.cfg, self.store, self.snapshot)
+        old = self.check.results
+        self.check = camcheck.CamCheck(self.cfg)
+        self.check.results = {k: v for k, v in old.items() if any(c.id == k for c in self.cfg.cameras)}
+        self._events_task = asyncio.create_task(self.events.run())
+        self._check_task = asyncio.create_task(self.check.run(self.http))
+
+    async def apply_cameras(self) -> None:
+        """Hot-apply the camera list: restart go2rtc and the recorders whose camera changed."""
+        async with self._apply_lock:
+            old = {c.id: c for c in self.cfg.cameras}
+            self.cfg = self._build_settings()
+            new = {c.id: c for c in self.cfg.cameras}
+            changed = [cid for cid in old if cid not in new or old[cid] != new[cid]]
+            for cid in changed:
+                rec = self.recorders.pop(cid, None)
+                if rec:
+                    await rec.stop()
+            go2rtc.restart()
+            await asyncio.sleep(2)
+            self._start_recorders([c for cid, c in new.items() if cid not in old or cid in changed])
+            self._restart_watchers()
+            LOG.info("camera list applied: %d cameras (%d changed/removed)", len(new), len(changed))
 
     async def stop(self) -> None:
         await asyncio.gather(*(r.stop() for r in self.recorders.values()), return_exceptions=True)
@@ -87,6 +131,10 @@ class App:
             web.get("/api/segments", self.api_segments),
             web.get("/api/events", self.api_events),
             web.get("/api/hours", self.api_hours),
+            web.get("/api/config/cameras", self.cfg_list),
+            web.post("/api/config/cameras", self.cfg_save),
+            web.post("/api/config/test", self.cfg_test),
+            web.delete("/api/config/cameras/{id}", self.cfg_delete),
             web.get("/rec/{path:.+}", self.recording),
             web.get("/go2rtc/{tail:.*}", self.go2rtc_proxy),
             web.static("/static", WEB_DIR),
@@ -118,6 +166,34 @@ class App:
                 "events": [e.entity_id for e in cam.events],
             })
         return web.json_response(out)
+
+    # camera configuration -----------------------------------------------------
+    async def cfg_list(self, _req: web.Request) -> web.Response:
+        return web.json_response({"cameras": self.cams.public(),
+                                  "default_username": self.options.get("default_username") or "",
+                                  "has_default_password": bool(self.options.get("default_password"))})
+
+    async def cfg_test(self, req: web.Request) -> web.Response:
+        data = await req.json()
+        stored = self.cams.get(data.get("id", "")) if data.get("id") else None
+        res = await cameras_mod.test_camera(data, stored, self.options.get("default_username"),
+                                            self.options.get("default_password"))
+        return web.json_response(res)
+
+    async def cfg_save(self, req: web.Request) -> web.Response:
+        data = await req.json()
+        if not (data.get("host") or data.get("url")):
+            return web.json_response({"error": "IP-adresse mangler"}, status=400)
+        saved = self.cams.save(data)
+        await self.apply_cameras()
+        saved.pop("password", None)
+        return web.json_response(saved)
+
+    async def cfg_delete(self, req: web.Request) -> web.Response:
+        if not self.cams.delete(req.match_info["id"]):
+            raise web.HTTPNotFound()
+        await self.apply_cameras()
+        return web.json_response({"ok": True})
 
     async def api_status(self, _req: web.Request) -> web.Response:
         return web.json_response({
@@ -198,14 +274,16 @@ def _write(path: str, data: bytes) -> None:
 
 
 async def amain(options_path: str) -> None:
-    cfg = settings_mod.load(options_path)
-    logging.getLogger().setLevel(cfg.log_level.upper())
+    with open(options_path, encoding="utf-8") as fh:
+        options = json.load(fh)
+    logging.getLogger().setLevel(str(options.get("log_level", "info")).upper())
+    data_dir = "/data" if os.path.isdir("/data") else "/tmp"
+    app = App(options, data_dir)
+    cfg = app.cfg
     if not cfg.cameras:
-        LOG.error("no cameras configured – add cameras in the add-on configuration")
+        LOG.warning("no cameras yet – add them on the Kameraer page in the NVR")
     if not os.path.isdir(cfg.storage_path):
         LOG.error("storage path %s does not exist – is the network storage mounted?", cfg.storage_path)
-    db_dir = "/data" if os.path.isdir("/data") else "/tmp"
-    app = App(cfg, os.path.join(db_dir, "hassnvr.db"))
     await app.start()
     runner = web.AppRunner(app.routes(), access_log=None)
     await runner.setup()

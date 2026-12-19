@@ -128,7 +128,7 @@ def from_dict(raw: dict) -> Settings:
         if not url:
             continue
         name = (c.get("name") or "").strip() or (c.get("host") or "").strip() or host_of(url)
-        cid = slugify(name)
+        cid = c.get("id") or slugify(name)
         base, n = cid, 2
         while cid in seen:
             cid, n = f"{base}_{n}", n + 1

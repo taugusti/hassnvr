@@ -14,6 +14,7 @@
     <button data-view="live" class="active">Live</button>
     <button data-view="playback">Afspilning</button>
     <button data-view="events">Hændelser</button>
+    <button data-view="cameras">Kameraer</button>
     <button data-view="status">Status</button>
   </nav>
   <div id="clock"></div>
@@ -98,6 +99,52 @@
       <button id="ev-refresh">Opdater</button>
     </div>
     <div id="ev-grid" class="ev-grid"></div>
+  </section>
+
+  <!-- CAMERAS -->
+  <section id="view-cameras" class="view">
+    <div class="toolbar">
+      <button id="cam-add" class="primary">+ Tilføj kamera</button>
+      <span class="muted">Ændringer træder i kraft med det samme.</span>
+    </div>
+    <div id="cam-list" class="cam-list"></div>
+    <div id="cam-form" class="cam-form hidden">
+      <h3 id="cam-form-title">Tilføj kamera</h3>
+      <div class="form-grid">
+        <label>Navn<input id="f-name" placeholder="fx Indkørsel (tom = IP-adressen)"></label>
+        <label>IP-adresse<input id="f-host" placeholder="10.99.98.125"></label>
+        <label>Type
+          <select id="f-type">
+            <option value="milesight">Milesight</option><option value="hikvision">Hikvision</option>
+            <option value="reolink">Reolink</option><option value="">Andet (angiv RTSP-URL)</option>
+          </select>
+        </label>
+        <label>Brugernavn<input id="f-username" autocomplete="off"></label>
+        <label>Kodeord<input id="f-password" type="password" autocomplete="new-password"></label>
+        <label>Optagelse
+          <select id="f-record"><option value="continuous">Hele tiden</option><option value="events">Kun ved hændelser</option><option value="off">Ingen (kun live)</option></select>
+        </label>
+      </div>
+      <details>
+        <summary>Avanceret</summary>
+        <div class="form-grid">
+          <label>RTSP-port<input id="f-rtsp_port" type="number" placeholder="554"></label>
+          <label>Hovedstream-URL<input id="f-url" placeholder="rtsp://… (uden login) – overstyrer type"></label>
+          <label>Substream-URL<input id="f-sub_url" placeholder="rtsp://… (uden login)"></label>
+          <label>Hændelser fra HA<input id="f-events" placeholder="binary_sensor.x=person, input_boolean.y"></label>
+          <label>Kamera i ONVIF AI Bridge<input id="f-bridge_camera" placeholder="fx Indkørsel AI"></label>
+          <label class="check"><input id="f-audio" type="checkbox"> Optag lyd</label>
+          <label class="check"><input id="f-enabled" type="checkbox" checked> Aktiv</label>
+        </div>
+      </details>
+      <div class="form-actions">
+        <button id="f-test">Test forbindelse</button>
+        <button id="f-save" class="primary">Gem</button>
+        <button id="f-cancel">Annuller</button>
+        <button id="f-delete" class="danger hidden">Slet kamera</button>
+      </div>
+      <div id="f-result" class="test-result hidden"></div>
+    </div>
   </section>
 
   <!-- STATUS -->

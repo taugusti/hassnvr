@@ -25,21 +25,13 @@ One camera connection is shared by recording, live view and snapshots (go2rtc).
 | `pre_event_seconds` / `post_event_seconds` | For `record: events` cameras: how much to keep around events. |
 | `default_username` / `default_password` | Camera login used when a camera has none of its own. |
 
-Per camera:
+## Cameras
 
-| Option | Meaning |
-|---|---|
-| `name` | Display name (optional – the IP is used if empty). |
-| `host` | Camera IP, e.g. `10.99.98.125`. |
-| `type` | `milesight`, `hikvision` or `reolink` – sets the main/sub stream paths. |
-| `rtsp_port` | Only if not 554. |
-| `url` / `sub_url` | Optional full RTSP URLs (without login) for other cameras; win over host/type. |
-| `username` / `password` | Camera login (else the defaults). |
-| `record` | `continuous` (default), `events` (only keep segments near events) or `off` (live only). |
-| `audio` | Record audio (converted to AAC). Default off. |
-| `events` | Entities that mark events, comma separated, optional label: `binary_sensor.indkorsel_person=person, binary_sensor.carport_pir=bevægelse` |
-| `bridge_camera` | Name of the camera in ONVIF AI Bridge (e.g. `Indkørsel AI`): its camera AI (person/vehicle) becomes events. Needs `fire_ha_events: true` in the bridge. |
-| `enabled` | Set false to skip the camera. |
+Cameras are added on the **Kameraer** page in the NVR (sidebar → NVR). Enter name (optional – the IP is used
+if empty), IP address, type (Milesight / Hikvision / Reolink / other with RTSP URL), username and password.
+**Test forbindelse** shows a picture from the camera and its resolution, or why it fails. **Gem** tests
+and saves; recording starts immediately. Advanced: RTSP port, own stream URLs, events from HA entities,
+camera name in ONVIF AI Bridge, audio, active.
 
 Common stream paths: Milesight `/main` and `/sub`; Hikvision `/Streaming/Channels/101` and `/102`;
 Reolink `/h264Preview_01_main` and `/h264Preview_01_sub`.

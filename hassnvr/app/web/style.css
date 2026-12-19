@@ -75,3 +75,25 @@ th { color: var(--muted); font-weight: 600; }
 .bar { height: 10px; background: var(--panel2); border-radius: 5px; overflow: hidden; margin-top: 4px; }
 .bar > div { height: 100%; background: var(--accent); }
 .card { background: var(--panel); border-radius: 6px; padding: 12px; margin-bottom: 12px; }
+
+/* cameras */
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.danger { border-color: #ef4444; color: #fca5a5; }
+button:disabled { opacity: .5; cursor: wait; }
+.cam-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
+.camcard { background: var(--panel); border-radius: 6px; overflow: hidden; cursor: pointer; }
+.camcard:hover { outline: 1px solid var(--accent); }
+.camcard .thumb { aspect-ratio: 16/9; background: #000; display: flex; align-items: center; justify-content: center; color: var(--muted); }
+.camcard .thumb img { width: 100%; height: 100%; object-fit: cover; }
+.camcard .meta { padding: 8px 10px; }
+.camcard .meta .sub { color: var(--muted); font-size: 12px; }
+.cam-form { background: var(--panel); border-radius: 6px; padding: 14px; margin-top: 14px; max-width: 980px; }
+.cam-form h3 { margin: 0 0 10px; }
+.form-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px 14px; margin-bottom: 10px; }
+.form-grid label { display: flex; flex-direction: column; gap: 4px; color: var(--muted); font-size: 12px; }
+.form-grid label.check { flex-direction: row; align-items: center; gap: 8px; font-size: 14px; color: var(--text); }
+.form-grid input:not([type=checkbox]), .form-grid select { width: 100%; }
+details { margin: 6px 0 12px; } summary { cursor: pointer; color: var(--muted); margin-bottom: 8px; }
+.form-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.test-result { margin-top: 12px; padding: 10px; border-radius: 6px; background: var(--panel2); }
+.test-result img { display: block; max-width: 100%; border-radius: 4px; margin-top: 8px; }

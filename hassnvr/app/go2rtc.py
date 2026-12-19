@@ -35,9 +35,19 @@ def write_config(settings: Settings) -> None:
         json.dump(build_config(settings), fh, indent=1)
 
 
-async def run(settings: Settings) -> None:
-    write_config(settings)
+_PROC: asyncio.subprocess.Process | None = None
+
+
+def restart() -> None:
+    """Kill go2rtc; run() restarts it with the current config."""
+    if _PROC and _PROC.returncode is None:
+        _PROC.terminate()
+
+
+async def run(get_settings) -> None:
+    global _PROC
     while True:
+        write_config(get_settings())
         LOG.info("starting go2rtc")
         try:
             proc = await asyncio.create_subprocess_exec(
@@ -47,11 +57,12 @@ async def run(settings: Settings) -> None:
             LOG.error("cannot start go2rtc: %s", exc)
             await asyncio.sleep(30)
             continue
+        _PROC = proc
         assert proc.stdout
         async for line in proc.stdout:
             text = line.decode(errors="replace").rstrip()
             if text:
                 LOG.info("%s", text)
         rc = await proc.wait()
-        LOG.warning("go2rtc exited rc=%s – restarting in 5s", rc)
-        await asyncio.sleep(5)
+        LOG.warning("go2rtc exited rc=%s – restarting", rc)
+        await asyncio.sleep(1)

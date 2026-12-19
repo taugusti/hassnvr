@@ -94,10 +94,10 @@ def run_once(settings: Settings, store: Store, now: float | None = None) -> dict
     return removed
 
 
-async def loop(settings: Settings, store: Store, interval: int = 60) -> None:
+async def loop(get_settings, store: Store, interval: int = 60) -> None:
     while True:
         try:
-            await asyncio.to_thread(run_once, settings, store)
+            await asyncio.to_thread(run_once, get_settings(), store)
         except Exception as exc:  # noqa: BLE001
             LOG.exception("retention failed: %s", exc)
         await asyncio.sleep(interval)
