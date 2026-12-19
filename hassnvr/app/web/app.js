@@ -425,7 +425,7 @@ const Video = {
     $("#v-golive").classList.toggle("on", this.live);
     const b = $("#v-badge");
     b.className = "v-badge" + (this.live ? " live" : "");
-    b.textContent = (this.live ? "● LIVE" : "OPTAGELSE") + (this.frameMode ? " · billeder" : "");
+    b.textContent = this.live ? "● LIVE" : "OPTAGELSE";
   },
   updateTime() { const t = this.cur(); $("#v-time").textContent = `${this.live ? "LIVE  " : ""}${fmtDate(t)}  ${fmtTime(t)}`; },
 

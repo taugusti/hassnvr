@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.5
+- The badge on an enlarged camera only says "● LIVE" (or "OPTAGELSE"), without "· billeder".
+
 ## 0.4.4
 - Enlarging a camera from the wall starts exactly at the time of the picture the tile showed (the wall uses the nearest key frame, which can be seconds before the clock; the server now reports the picture's real time in `X-Frame-Time`, and the tile label shows it). Playing/paused is kept.
 - Touchpad on the timeline: much calmer zoom (a two-finger swipe ≈ ×1.8 instead of ×12), sideways swipe moves the timeline, pinch zooms. Mouse wheel unchanged (×1.28 per notch).
