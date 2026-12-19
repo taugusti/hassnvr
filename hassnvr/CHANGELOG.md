@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.4.1
+- go2rtc config is written as block YAML so go2rtc can update it when a camera is added/changed via its API (the JSON file made go2rtc answer HTTP 400 and the NVR fell back to restarting go2rtc, pausing all recordings briefly). go2rtc's answer is now logged if it still refuses.
+
 ## 0.4.0
 - **Live and Afspilning are one page: Video.** The wall shows every camera as pictures that refresh every ~2 s (stable, works for H.265 in every browser) – live, or from the recordings at the chosen time. Cameras without a recording at that time show "ingen optagelse".
 - **Click a camera to select it:** the timeline and the event list then show only that camera; the wall still shows all. Click again, "Vis alle" or Esc to go back to all cameras.

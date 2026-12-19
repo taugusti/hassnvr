@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 import logging
 
 from settings import Settings
@@ -29,10 +30,24 @@ def build_config(settings: Settings) -> dict:
     }
 
 
+def to_yaml(cfg: dict) -> str:
+    """Block-style YAML (go2rtc edits this file itself when streams are added/removed via its API)."""
+    lines = []
+    for section, values in cfg.items():
+        lines.append(f"{section}:")
+        for k, v in values.items():
+            items = v if isinstance(v, list) else None
+            if items is not None:
+                lines.append(f"  {json.dumps(k)}:")
+                lines += [f"    - {json.dumps(x)}" for x in items]
+            else:
+                lines.append(f"  {k}: {json.dumps(v)}")
+    return "\n".join(lines) + "\n"
+
+
 def write_config(settings: Settings) -> None:
-    # YAML is a superset of JSON
     with open(CONFIG, "w", encoding="utf-8") as fh:
-        json.dump(build_config(settings), fh, indent=1)
+        fh.write(to_yaml(build_config(settings)))
 
 
 _PROC: asyncio.subprocess.Process | None = None
@@ -77,12 +92,14 @@ async def update_streams(http, add: dict[str, str], remove: list[str]) -> bool:
             async with http.delete(f"{API}/api/streams", params={"src": name},
                                    timeout=aiohttp.ClientTimeout(total=5)) as r:
                 if r.status >= 400 and r.status != 404:
+                    LOG.warning("go2rtc: could not remove stream %s: HTTP %s %s", name, r.status, (await r.text())[:200])
                     ok = False
         for name, src in add.items():
             async with http.put(f"{API}/api/streams", params={"name": name, "src": src},
                                 timeout=aiohttp.ClientTimeout(total=5)) as r:
                 if r.status >= 400:
-                    LOG.warning("go2rtc: could not add stream %s: HTTP %s", name, r.status)
+                    LOG.warning("go2rtc: could not add stream %s: HTTP %s %s", name, r.status,
+                                re.sub(r"//[^@/]+@", "//***@", (await r.text())[:200]))
                     ok = False
     except Exception as exc:  # noqa: BLE001
         LOG.warning("go2rtc API: %s", exc)
