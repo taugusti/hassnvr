@@ -78,7 +78,9 @@ const Video = {
     $("#v-prevday").onclick = () => this.shiftDay(-1);
     $("#v-nextday").onclick = () => this.shiftDay(1);
     $("#v-cols").onchange = () => this.renderWall();
-    $("#v-back").onclick = () => this.toWall();
+    // "← Videovæg" / Esc go through history so the phone's back button and ours behave the same
+    $("#v-back").onclick = () => this.back();
+    window.addEventListener("popstate", () => { if (this.mode === "single") this.toWall(); });
     $("#v-all").onclick = () => this.select(null);
     $("#v-play").onclick = () => this.toggle();
     $("#v-rew").onclick = () => this.seek(this.cur() - 10);
@@ -94,6 +96,32 @@ const Video = {
     cv.addEventListener("click", (e) => this.seek(this.xToTime(e.offsetX)));
     cv.addEventListener("mousemove", (e) => { this.hover = this.xToTime(e.offsetX); this.draw(); });
     cv.addEventListener("mouseleave", () => { this.hover = null; this.draw(); });
+    let touch = null;
+    const tx = (t) => t.clientX - cv.getBoundingClientRect().left;
+    cv.addEventListener("touchstart", (e) => {
+      e.preventDefault();
+      const ts = [...e.touches];
+      touch = { start: [...this.view], moved: false, x0: tx(ts[0]), d0: ts.length > 1 ? Math.abs(tx(ts[0]) - tx(ts[1])) : 0, n: ts.length };
+    }, { passive: false });
+    cv.addEventListener("touchmove", (e) => {
+      e.preventDefault(); if (!touch) return;
+      const ts = [...e.touches], W = cv.clientWidth, span0 = touch.start[1] - touch.start[0];
+      if (ts.length > 1 && touch.d0 > 10) {
+        const d = Math.abs(tx(ts[0]) - tx(ts[1])), mid = (tx(ts[0]) + tx(ts[1])) / 2;
+        const span = Math.max(300, Math.min(86400, span0 * touch.d0 / Math.max(10, d)));
+        const tMid = touch.start[0] + (mid / W) * span0;
+        this.zoomAt(span, tMid, mid / W); touch.moved = true;
+      } else if (ts.length === 1 && touch.n === 1) {
+        const dx = tx(ts[0]) - touch.x0;
+        if (Math.abs(dx) > 6) touch.moved = true;
+        if (touch.moved) { const shift = -dx / W * span0; this.zoomAt(span0, touch.start[0] + shift, 0); }
+      }
+    }, { passive: false });
+    cv.addEventListener("touchend", (e) => {
+      e.preventDefault();
+      if (touch && !touch.moved && e.touches.length === 0) this.seek(this.xToTime(touch.x0));
+      if (e.touches.length === 0) touch = null;
+    }, { passive: false });
     cv.addEventListener("wheel", (e) => {
       e.preventDefault();
       // gentle, proportional zoom: one mouse-wheel notch (~100) ≈ 28 %, touchpads give small steps
@@ -111,7 +139,7 @@ const Video = {
     }
     document.addEventListener("keydown", (e) => {
       if (!this.active || ["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName)) return;
-      if (e.code === "Escape") { if (this.mode === "single") this.toWall(); else if (this.sel) this.select(null); }
+      if (e.code === "Escape") { if (this.mode === "single") this.back(); else if (this.sel) this.select(null); }
       else if (e.code === "Space") { e.preventDefault(); this.toggle(); }
       else if (e.code === "ArrowLeft") this.seek(this.cur() - (e.shiftKey ? 60 : 10));
       else if (e.code === "ArrowRight") this.seek(this.cur() + (e.shiftKey ? 60 : 10));
@@ -128,12 +156,16 @@ const Video = {
 
   refreshCameras() { if (this.active && this.mode === "wall") this.renderWall(); },
   activate() { this.active = true; document.body.classList.toggle("mode-wall", this.mode === "wall"); document.body.classList.toggle("mode-single", this.mode === "single"); if (this.mode === "wall") this.renderWall(); else this.renderSingle(); this.reload(); },
-  deactivate() { this.active = false; this.gen++; this.stopSingle(); $("#wall").innerHTML = ""; },
+  deactivate() { if (this.mode === "single") { this.toWall(); if (history.state && history.state.nvrSingle) history.replaceState(null, "", location.hash); } this.active = false; this.gen++; this.stopSingle(); $("#wall").innerHTML = ""; },
 
   cur() { return this.live ? now() : this.t; },
   camera() { return CAMERAS.find((c) => c.id === this.cam); },
 
   /* ---- modes ---- */
+  back() {
+    if (history.state && history.state.nvrSingle) history.back();   // popstate -> toWall
+    else this.toWall();
+  },
   toWall() {
     this.stopSingle();
     this.mode = "wall"; this.cam = null;
@@ -143,6 +175,8 @@ const Video = {
     this.renderWall(); this.reload();
   },
   openCam(id, t) {
+    if (!(history.state && history.state.nvrSingle)) history.pushState({ nvrSingle: id }, "", "#video");
+    else history.replaceState({ nvrSingle: id }, "", "#video");
     this.gen++;
     this.mode = "single"; this.cam = id; this.sel = id; this.frameMode = false;
     document.body.classList.add("mode-single"); document.body.classList.remove("mode-wall");
@@ -166,9 +200,12 @@ const Video = {
     const wall = $("#wall"); wall.innerHTML = "";
     const cols = +$("#v-cols").value || Math.min(4, Math.ceil(Math.sqrt(CAMERAS.length || 1)));
     wall.style.setProperty("--cols", cols);
+    if (+$("#v-cols").value) wall.style.setProperty("--mcols", Math.min(cols, 2)); else wall.style.removeProperty("--mcols");
     if (!CAMERAS.length) { wall.append(el("div", { class: "muted" }, "Ingen kameraer – tilføj dem på siden Kameraer.")); return; }
     for (const c of CAMERAS) {
-      const img = el("img", { alt: c.name });
+      const img = el("img", { alt: "" });
+      img.style.visibility = "hidden";
+      img.addEventListener("load", () => { img.style.visibility = ""; });
       const msg = el("div", { class: "msg" }, "henter billede …");
       const age = el("div", { class: "age" });
       const max = el("button", { class: "maxbtn", title: "Vis stort (dobbeltklik)", onclick: (e) => { e.stopPropagation(); this.openCam(c.id, this.live ? null : this.t); } }, "⤢");
@@ -438,9 +475,11 @@ const Video = {
     const [a, b] = this.view, span = b - a, X = (t) => ((t - a) / span) * W;
     const step = span > 43200 ? 3600 : span > 10800 ? 1800 : span > 3600 ? 600 : span > 1200 ? 300 : 60;
     ctx.fillStyle = cssVar("var(--muted)"); ctx.font = "11px system-ui"; ctx.strokeStyle = cssVar("var(--line)");
+    const labelEvery = [1, 2, 3, 4, 6, 12, 24].find((k) => (k * step / span) * W >= 46) || 24;
     for (let t = Math.ceil(a / step) * step; t <= b; t += step) {
       const x = Math.round(X(t)) + 0.5; ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H - 16); ctx.stroke();
-      const d = new Date(t * 1000); if (step >= 3600 && d.getHours() % 2) continue;
+      const d = new Date(t * 1000);
+      if (Math.round((d.getHours() * 3600 + d.getMinutes() * 60) / step) % labelEvery) continue;
       ctx.fillText(`${pad(d.getHours())}:${pad(d.getMinutes())}`, x + 2, H - 4);
     }
     ctx.fillStyle = cssVar("var(--rec)");

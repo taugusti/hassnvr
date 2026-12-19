@@ -129,3 +129,38 @@ body.mode-single .wall-only { display: none; }
 .tile .maxbtn { position: absolute; right: 6px; top: 6px; padding: 2px 7px; font-size: 15px; background: rgba(0,0,0,.55); border-color: transparent; opacity: 0; transition: opacity .15s; }
 .tile:hover .maxbtn, .tile.selected .maxbtn { opacity: 1; }
 .vbar .hint { font-size: 12px; }
+
+/* ---------- phones / small screens ---------- */
+@media (hover: none) { .tile .maxbtn { opacity: 1; } }
+@media (max-width: 760px) {
+  html, body { font-size: 15px; }
+  header { flex-wrap: wrap; gap: 6px 10px; padding: 6px 8px; }
+  nav { order: 3; flex-basis: 100%; overflow-x: auto; }
+  nav button { flex: 1; padding: 8px 6px; }
+  #clock { font-size: 12px; margin-left: auto; }
+  main { padding: 8px; }
+  .toolbar { gap: 6px; }
+  .vbar .hint { display: none; }
+  .vbar strong { flex-basis: 100%; }
+  .vbar .sep { display: none; }
+  .vbar label.wall-only { display: none; }
+  #v-date { flex: 1; min-width: 0; }
+  .wall { gap: 4px; grid-template-columns: repeat(var(--mcols, 2), 1fr); }
+  .tile .name { font-size: 12px; padding: 2px 6px; }
+  .tile .maxbtn { padding: 4px 9px; font-size: 17px; }
+  .single { height: auto; aspect-ratio: 16/9; min-height: 0; }
+  .controls { gap: 4px; }
+  .controls button, .controls select { padding: 8px 10px; min-height: 40px; }
+  .controls .pb-time { flex-basis: 100%; text-align: center; margin: 2px 0 0; font-size: 15px; }
+  #v-mute, #v-download { display: none; }
+  .v-layout { grid-template-columns: 1fr; }
+  .pb-events { max-height: none; }
+  .evrow img, .evrow .noimg { width: 80px; height: 45px; }
+  .ev-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; }
+  .cam-list { grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }
+  .form-grid { grid-template-columns: 1fr; }
+  .form-actions #f-delete { margin-left: 0; }
+  table { font-size: 13px; } th, td { padding: 6px; }
+  #timeline { touch-action: none; }
+}
+@media (max-width: 420px) { .wall { grid-template-columns: repeat(var(--mcols, 1), 1fr); } }

@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.4.3
+- Mobile layout: menu and toolbars wrap, video wall uses 2 columns (1 on very narrow phones), bigger buttons, event list below the timeline, camera form in one column, ⤢ always visible on touch screens.
+- Timeline on touch screens: tap = jump to that time, drag = move, pinch = zoom. Time labels never overlap.
+- Back button: enlarging a camera adds a history step, so the phone's / browser's Back (and "← Videovæg", Esc) returns to the video wall instead of leaving the NVR.
+- No broken-image placeholder on tiles before the first picture has arrived.
+
 ## 0.4.2
 - Timeline zoom with the scroll wheel is much gentler and proportional to the scroll (touchpads no longer jump), and the time under the mouse stays in place while zooming.
 
