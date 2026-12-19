@@ -94,6 +94,29 @@ def load(path: str) -> Settings:
     return from_dict(raw)
 
 
+STREAM_PATHS = {
+    "milesight": ("/main", "/sub"),
+    "hikvision": ("/Streaming/Channels/101", "/Streaming/Channels/102"),
+    "reolink": ("/h264Preview_01_main", "/h264Preview_01_sub"),
+}
+
+
+def camera_urls(c: dict) -> tuple[str, str]:
+    """Explicit url/sub_url win; otherwise built from host (+ port) and type."""
+    url, sub = c.get("url") or "", c.get("sub_url") or ""
+    host = (c.get("host") or "").strip()
+    paths = STREAM_PATHS.get((c.get("type") or "").lower())
+    if host and paths:
+        base = f"rtsp://{host}:{int(c.get('rtsp_port') or 554)}"
+        url = url or base + paths[0]
+        sub = sub or base + paths[1]
+    return url, sub
+
+
+def host_of(url: str) -> str:
+    return urlsplit(url).hostname or ""
+
+
 def from_dict(raw: dict) -> Settings:
     du, dp = raw.get("default_username"), raw.get("default_password")
     cams: list[Camera] = []
@@ -101,7 +124,11 @@ def from_dict(raw: dict) -> Settings:
     for c in raw.get("cameras") or []:
         if c.get("enabled") is False:
             continue
-        cid = slugify(c["name"])
+        url, sub = camera_urls(c)
+        if not url:
+            continue
+        name = (c.get("name") or "").strip() or (c.get("host") or "").strip() or host_of(url)
+        cid = slugify(name)
         base, n = cid, 2
         while cid in seen:
             cid, n = f"{base}_{n}", n + 1
@@ -110,9 +137,9 @@ def from_dict(raw: dict) -> Settings:
         pw = c.get("password") or dp
         cams.append(Camera(
             id=cid,
-            name=c["name"],
-            url=with_credentials(c["url"], user, pw),
-            sub_url=with_credentials(c.get("sub_url") or "", user, pw),
+            name=name,
+            url=with_credentials(url, user, pw),
+            sub_url=with_credentials(sub, user, pw),
             record=c.get("record") or "continuous",
             audio=bool(c.get("audio", False)),
             events=parse_events(c.get("events")),

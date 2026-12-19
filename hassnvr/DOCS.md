@@ -29,9 +29,11 @@ Per camera:
 
 | Option | Meaning |
 |---|---|
-| `name` | Display name. |
-| `url` | Main stream, e.g. `rtsp://10.99.98.125:554/main` – **without** login. |
-| `sub_url` | Optional substream for the video wall (less CPU/network in the browser). |
+| `name` | Display name (optional – the IP is used if empty). |
+| `host` | Camera IP, e.g. `10.99.98.125`. |
+| `type` | `milesight`, `hikvision` or `reolink` – sets the main/sub stream paths. |
+| `rtsp_port` | Only if not 554. |
+| `url` / `sub_url` | Optional full RTSP URLs (without login) for other cameras; win over host/type. |
 | `username` / `password` | Camera login (else the defaults). |
 | `record` | `continuous` (default), `events` (only keep segments near events) or `off` (live only). |
 | `audio` | Record audio (converted to AAC). Default off. |
@@ -41,6 +43,13 @@ Per camera:
 
 Common stream paths: Milesight `/main` and `/sub`; Hikvision `/Streaming/Channels/101` and `/102`;
 Reolink `/h264Preview_01_main` and `/h264Preview_01_sub`.
+
+## Camera check
+
+At start, and every 2 minutes for cameras that fail, each camera is tested. When a result changes
+(for example right after a camera is added) a notification **"NVR: x af y kameraer virker"** appears in
+Home Assistant with ✅ (codec and resolution) or ❌ and the reason: wrong username/password, wrong stream
+path (check `type`), or camera not reachable. The Status page in the NVR shows the same.
 
 ## Notes
 

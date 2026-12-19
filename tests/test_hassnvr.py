@@ -130,3 +130,33 @@ def test_ha_events_entities_and_bridge():
         assert sorted(e["label"] for e in evs) == ["bevægelse", "kamera-AI"]
         assert all(e["end"] for e in evs)
         assert len(shots) == 2
+
+
+def test_host_type_and_name_fallback():
+    s = settings.from_dict({"default_username": "admin", "default_password": "pw", "cameras": [
+        {"host": "10.99.98.75", "type": "hikvision"},
+        {"name": "Indkørsel", "host": "10.99.98.125", "type": "milesight"},
+        {"name": "Dør", "host": "10.99.98.239", "type": "reolink", "url": "rtsp://10.99.98.239/custom"},
+        {"name": "Ingen url"},
+    ]})
+    assert [c.name for c in s.cameras] == ["10.99.98.75", "Indkørsel", "Dør"]
+    assert s.cameras[0].id == "10_99_98_75"
+    assert s.cameras[0].url == "rtsp://admin:pw@10.99.98.75:554/Streaming/Channels/101"
+    assert s.cameras[0].sub_url == "rtsp://admin:pw@10.99.98.75:554/Streaming/Channels/102"
+    assert s.cameras[1].sub_url.endswith(":554/sub")
+    assert s.cameras[2].url == "rtsp://admin:pw@10.99.98.239/custom"
+    assert s.cameras[2].sub_url.endswith("/h264Preview_01_sub")
+
+
+def test_camcheck_explain_and_probe():
+    import camcheck
+    assert "kodeord" in camcheck.explain("method DESCRIBE failed: 401 Unauthorized")
+    assert "sti" in camcheck.explain("method DESCRIBE failed: 404 Not Found")
+    res = asyncio.run(camcheck.probe("rtsp://127.0.0.1:1/x"))
+    assert res["ok"] is False and "afviser" in res["error"], res
+    cfg = settings.from_dict({"cameras": [{"name": "A", "host": "10.0.0.1", "type": "milesight"}]})
+    cc = camcheck.CamCheck(cfg)
+    cc.results = {"a": {"ok": True, "codec": "h264", "width": 1920, "height": 1080,
+                        "sub": {"ok": False, "error": "forkert stream-sti"}}}
+    msg = cc.message()
+    assert "✅ **A** (10.0.0.1): H264 1920×1080" in msg and "substream" in msg

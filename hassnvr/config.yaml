@@ -1,5 +1,5 @@
 name: hassnvr
-version: "0.1.1"
+version: "0.2.0"
 slug: hassnvr
 description: NVR for Home Assistant – continuous recording to network storage, video wall, timeline with events and playback
 url: https://github.com/taugusti/hassnvr
@@ -37,8 +37,11 @@ schema:
   default_password: password?
   log_level: list(debug|info|warning)
   cameras:
-    - name: str
-      url: str
+    - name: str?
+      host: str?
+      type: list(milesight|hikvision|reolink)?
+      rtsp_port: port?
+      url: str?
       sub_url: str?
       username: str?
       password: password?

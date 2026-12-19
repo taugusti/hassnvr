@@ -389,12 +389,16 @@ const Status = {
       <div class="bar"><div style="width:${d.percent}%"></div></div></div>`);
     html.push(`<div class="card"><strong>Home Assistant-hændelser</strong> ${st.events.connected ? `<span class="ok">forbundet</span>` : `<span class="bad">ikke forbundet</span>`}
       – ${st.events.entities.length} entiteter${st.events.last_error ? ` – ${st.events.last_error}` : ""}</div>`);
-    html.push(`<table><tr><th>Kamera</th><th>Optager</th><th>Seneste segment</th><th>Gemt</th><th>Fejl</th></tr>`);
+    html.push(`<table><tr><th>Kamera</th><th>Forbindelse</th><th>Optager</th><th>Seneste segment</th><th>Gemt</th><th>Fejl</th></tr>`);
     for (const c of cams) {
       const r = c.recorder;
       const age = c.last ? Date.now() / 1000 - c.last : null;
       const ok = r.state === "recording" && age != null && age < 300;
-      html.push(`<tr><td>${c.name}<br><span class="muted">${c.id} · ${c.record}</span></td>
+      const k = c.check;
+      const conn = !k ? `<span class="muted">tester…</span>` : k.ok
+        ? `<span class="ok">✅ ${k.codec.toUpperCase()} ${k.width}×${k.height}</span>${k.sub && !k.sub.ok ? `<br><span class="bad">substream: ${k.sub.error}</span>` : ""}`
+        : `<span class="bad">❌ ${k.error}</span>`;
+      html.push(`<tr><td>${c.name}<br><span class="muted">${c.host} · ${c.record}</span></td><td>${conn}</td>
         <td class="${r.state === "off" ? "muted" : ok ? "ok" : "bad"}">${r.state}${r.restarts ? ` (${r.restarts} genstarter)` : ""}${r.cached_segments > 1 ? `<br>${r.cached_segments} i cache` : ""}</td>
         <td>${c.last ? new Date(c.last * 1000).toLocaleString("da-DK") : "–"}</td>
         <td>${fmtBytes(c.bytes)}<br><span class="muted">${c.segments} segmenter</span></td>

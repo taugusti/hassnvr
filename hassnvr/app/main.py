@@ -11,6 +11,7 @@ import time
 import aiohttp
 from aiohttp import web
 
+import camcheck
 import go2rtc
 import ha_events
 import retention
@@ -29,6 +30,7 @@ class App:
         self.store = Store(db_path)
         self.recorders: dict[str, Recorder] = {}
         self.events = ha_events.HaEvents(cfg, self.store, self.snapshot)
+        self.check = camcheck.CamCheck(cfg)
         self.http: aiohttp.ClientSession | None = None
         self.started = time.time()
 
@@ -67,6 +69,7 @@ class App:
             self.recorders[cam.id] = rec
             asyncio.create_task(rec.run())
         asyncio.create_task(self.events.run())
+        asyncio.create_task(self.check.run(self.http))
         asyncio.create_task(retention.loop(self.cfg, self.store))
 
     async def stop(self) -> None:
@@ -101,9 +104,14 @@ class App:
         for cam in self.cfg.cameras:
             st = stats.get(cam.id, {})
             rec = self.recorders.get(cam.id)
+            chk = self.check.results.get(cam.id)
+            live = cam.live_stream
+            if chk and chk.get("sub") and not chk["sub"].get("ok"):
+                live = cam.id  # substream broken: show the main stream on the wall
             out.append({
                 "id": cam.id, "name": cam.name, "record": cam.record,
-                "live": cam.live_stream, "main": cam.id,
+                "host": settings_mod.host_of(cam.url), "check": chk,
+                "live": live, "main": cam.id,
                 "first": st.get("first"), "last": st.get("last"),
                 "bytes": st.get("bytes") or 0, "segments": st.get("n") or 0,
                 "recorder": rec.status() if rec else {"state": "off"},
