@@ -101,3 +101,32 @@ def test_ffmpeg_segmenting_and_finalize():
         for s in segs:
             assert os.path.isfile(os.path.join(storage, s["path"]))
         assert os.listdir(cache) == []
+
+
+def test_ha_events_entities_and_bridge():
+    import ha_events
+    with tempfile.TemporaryDirectory() as tmp:
+        st = Store(os.path.join(tmp, "db.sqlite"))
+        cfg = settings.from_dict({"cameras": [
+            {"name": "Indkørsel", "url": "rtsp://x/a", "events": "binary_sensor.pir=bevægelse",
+             "bridge_camera": "Indkørsel AI"}]})
+        shots = []
+
+        async def snap(cam, ev):
+            shots.append((cam, ev))
+
+        h = ha_events.HaEvents(cfg, st, snap)
+
+        async def go():
+            await h._apply("binary_sensor.pir", "on", initial=True)   # already on at start: ignored
+            await h._apply("binary_sensor.pir", "off")
+            await h._apply("binary_sensor.pir", "on")
+            await h._apply_bridge("indkørsel ai", True)
+            await asyncio.sleep(0)
+            await h._apply("binary_sensor.pir", "off")
+            await h._apply_bridge("Indkørsel AI", False)
+        asyncio.run(go())
+        evs = st.events(None, 0, time.time() + 1)
+        assert sorted(e["label"] for e in evs) == ["bevægelse", "kamera-AI"]
+        assert all(e["end"] for e in evs)
+        assert len(shots) == 2

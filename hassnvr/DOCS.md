@@ -36,6 +36,7 @@ Per camera:
 | `record` | `continuous` (default), `events` (only keep segments near events) or `off` (live only). |
 | `audio` | Record audio (converted to AAC). Default off. |
 | `events` | Entities that mark events, comma separated, optional label: `binary_sensor.indkorsel_person=person, binary_sensor.carport_pir=bevægelse` |
+| `bridge_camera` | Name of the camera in ONVIF AI Bridge (e.g. `Indkørsel AI`): its camera AI (person/vehicle) becomes events. Needs `fire_ha_events: true` in the bridge. |
 | `enabled` | Set false to skip the camera. |
 
 Common stream paths: Milesight `/main` and `/sub`; Hikvision `/Streaming/Channels/101` and `/102`;

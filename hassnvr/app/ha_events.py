@@ -20,6 +20,7 @@ from store import Store
 LOG = logging.getLogger("ha_events")
 WS_URL = "http://supervisor/core/websocket"
 ACTIVE = {"on", "detected", "home", "open", "true"}
+BRIDGE_EVENT = "onvif_ai_bridge_ai"
 
 
 class HaEvents:
@@ -32,12 +33,16 @@ class HaEvents:
         for cam in settings.cameras:
             for src in cam.events:
                 self.watch.setdefault(src.entity_id, []).append((cam.id, src.label))
+        self.bridge: dict[str, list[str]] = {}
+        for cam in settings.cameras:
+            if cam.bridge_camera:
+                self.bridge.setdefault(cam.bridge_camera.lower(), []).append(cam.id)
         self.open: dict[tuple[str, str], int] = {}
         self.connected = False
         self.last_error = ""
 
     async def run(self) -> None:
-        if not self.watch:
+        if not self.watch and not self.bridge:
             LOG.info("no event entities configured")
             return
         token = os.environ.get("SUPERVISOR_TOKEN")
@@ -66,9 +71,13 @@ class HaEvents:
             msg = await ws.receive_json()
             if msg.get("type") != "auth_ok":
                 raise RuntimeError(f"auth failed: {msg}")
-            await ws.send_json({"id": 2, "type": "subscribe_entities", "entity_ids": sorted(self.watch)})
+            if self.watch:
+                await ws.send_json({"id": 2, "type": "subscribe_entities", "entity_ids": sorted(self.watch)})
+            if self.bridge:
+                await ws.send_json({"id": 3, "type": "subscribe_events", "event_type": BRIDGE_EVENT})
             self.connected = True
-            LOG.info("connected to Home Assistant, watching %d entities", len(self.watch))
+            LOG.info("connected to Home Assistant, watching %d entities and %d bridge cameras",
+                     len(self.watch), len(self.bridge))
             first = True
             async for raw in ws:
                 if raw.type != aiohttp.WSMsgType.TEXT:
@@ -87,6 +96,9 @@ class HaEvents:
                         plus = diff.get("+") or {}
                         if "s" in plus:
                             await self._apply(ent, plus["s"])
+                elif data.get("type") == "event" and data.get("id") == 3:
+                    d = (data.get("event") or {}).get("data") or {}
+                    await self._apply_bridge(str(d.get("camera", "")), bool(d.get("motion")))
 
     async def _apply(self, entity_id: str, state: str | None, initial: bool = False) -> None:
         if state is None:
@@ -106,6 +118,18 @@ class HaEvents:
                 self.store.close_event(self.open.pop(key), now)
                 LOG.debug("event end: %s %s", cam_id, entity_id)
 
+    async def _apply_bridge(self, camera: str, motion: bool) -> None:
+        now = time.time()
+        for cam_id in self.bridge.get(camera.lower(), []):
+            key = (cam_id, "bridge:" + camera.lower())
+            if motion and key not in self.open:
+                ev_id = self.store.open_event(cam_id, "kamera-AI", key[1], now)
+                self.open[key] = ev_id
+                LOG.info("event start: %s kamera-AI (%s)", cam_id, camera)
+                asyncio.create_task(self.snapshot(cam_id, ev_id))
+            elif not motion and key in self.open:
+                self.store.close_event(self.open.pop(key), now)
+
     def status(self) -> dict:
-        return {"connected": self.connected, "entities": sorted(self.watch), "open": len(self.open),
+        return {"connected": self.connected, "entities": sorted(self.watch) + [f"bridge:{b}" for b in self.bridge], "open": len(self.open),
                 "last_error": self.last_error}

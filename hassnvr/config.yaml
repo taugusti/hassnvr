@@ -1,5 +1,5 @@
 name: hassnvr
-version: "0.1.0"
+version: "0.1.1"
 slug: hassnvr
 description: NVR for Home Assistant – continuous recording to network storage, video wall, timeline with events and playback
 url: https://github.com/taugusti/hassnvr
@@ -45,4 +45,5 @@ schema:
       record: list(continuous|events|off)?
       audio: bool?
       events: str?
+      bridge_camera: str?
       enabled: bool?

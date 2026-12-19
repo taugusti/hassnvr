@@ -69,6 +69,7 @@ class Camera:
     record: str
     audio: bool
     events: list[EventSource] = field(default_factory=list)
+    bridge_camera: str = ""
 
     @property
     def live_stream(self) -> str:
@@ -115,6 +116,7 @@ def from_dict(raw: dict) -> Settings:
             record=c.get("record") or "continuous",
             audio=bool(c.get("audio", False)),
             events=parse_events(c.get("events")),
+            bridge_camera=(c.get("bridge_camera") or "").strip(),
         ))
     return Settings(
         storage_path=(raw.get("storage_path") or "/media/nvr").rstrip("/"),
