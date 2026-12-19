@@ -86,6 +86,8 @@ class Recorder:
         self.last_error = ""
         self.last_segment_end = 0.0
         self.restarts = 0
+        self._fails = 0
+        self._last_logged: str | None = None
         self._stop = False
 
     # ffmpeg lifecycle -----------------------------------------------------
@@ -111,9 +113,18 @@ class Recorder:
             self.restarts += 1
             self.state = "error"
             ran = time.monotonic() - started
-            backoff = 2 if ran > 120 else min(backoff * 2, 60)
-            LOG.warning("%s: ffmpeg exited (rc=%s) after %.0fs: %s – restarting in %ss",
-                        self.cam.name, rc, ran, self.last_error or "-", backoff)
+            if ran > 120:
+                backoff, self._fails = 2, 0
+            else:
+                self._fails += 1
+                backoff = min(backoff * 2, 300)
+            msg = self.last_error or "-"
+            # warn once per kind of error; repeats of the same error only at debug level
+            if self._fails <= 1 or msg != self._last_logged:
+                LOG.warning("%s: recording stopped (%s) – retrying in %ss", self.cam.name, msg, backoff)
+                self._last_logged = msg
+            else:
+                LOG.debug("%s: still failing (%s) – retrying in %ss", self.cam.name, msg, backoff)
             await asyncio.sleep(backoff)
 
     async def stop(self) -> None:

@@ -57,6 +57,22 @@ class Store:
         return self._q("SELECT start,end,path,size FROM segments WHERE camera=? AND end>=? AND start<=? "
                        "ORDER BY start", (camera, start, end))
 
+    def coverage(self, start: float, end: float, gap: float = 5.0) -> list[list[float]]:
+        """Merged recording intervals across all cameras."""
+        rows = self._q("SELECT start,end FROM segments WHERE end>=? AND start<=? ORDER BY start", (start, end))
+        out: list[list[float]] = []
+        for r in rows:
+            if out and r["start"] <= out[-1][1] + gap:
+                out[-1][1] = max(out[-1][1], r["end"])
+            else:
+                out.append([r["start"], r["end"]])
+        return out
+
+    def segment_at(self, camera: str, t: float) -> dict | None:
+        rows = self._q("SELECT start,end,path FROM segments WHERE camera=? AND start<=? AND end>? "
+                       "ORDER BY start DESC LIMIT 1", (camera, t, t))
+        return rows[0] if rows else None
+
     def oldest_segments(self, limit: int = 200) -> list[dict]:
         return self._q("SELECT id,camera,start,end,path,size FROM segments ORDER BY start LIMIT ?", (limit,))
 

@@ -44,6 +44,8 @@ class App:
         self._apply_lock = asyncio.Lock()
         self.http: aiohttp.ClientSession | None = None
         self.started = time.time()
+        self._frame_sem = asyncio.Semaphore(3)
+        self._frame_cache: dict = {}
 
     def _build_settings(self) -> settings_mod.Settings:
         return settings_mod.from_dict({**self.options, "cameras": self.cams.list()})
@@ -111,8 +113,19 @@ class App:
                 rec = self.recorders.pop(cid, None)
                 if rec:
                     await rec.stop()
-            go2rtc.restart()
-            await asyncio.sleep(2)
+            go2rtc.write_config(self.cfg)  # used if go2rtc restarts later
+            remove = [n for cid in changed for n in (cid, f"{cid}_sub")]
+            add: dict[str, str] = {}
+            for cid, cam in new.items():
+                if cid in old and cid not in changed:
+                    continue
+                add[cid] = cam.url
+                if cam.sub_url:
+                    add[f"{cid}_sub"] = cam.sub_url
+            if not await go2rtc.update_streams(self.http, add, remove):
+                LOG.warning("go2rtc API update failed – restarting go2rtc")
+                go2rtc.restart()
+                await asyncio.sleep(2)
             self._start_recorders([c for cid, c in new.items() if cid not in old or cid in changed])
             self._restart_watchers()
             LOG.info("camera list applied: %d cameras (%d changed/removed)", len(new), len(changed))
@@ -132,6 +145,8 @@ class App:
             web.get("/api/segments", self.api_segments),
             web.get("/api/events", self.api_events),
             web.get("/api/hours", self.api_hours),
+            web.get("/api/coverage", self.api_coverage),
+            web.get("/api/frame", self.api_frame),
             web.get("/api/config/cameras", self.cfg_list),
             web.post("/api/config/cameras", self.cfg_save),
             web.post("/api/config/test", self.cfg_test),
@@ -240,6 +255,29 @@ class App:
         limit = min(int(req.query.get("limit", 500)), 2000)
         return web.json_response(self.store.events(cam, start, end, limit))
 
+    async def api_coverage(self, req: web.Request) -> web.Response:
+        start, end = float(req.query.get("start", 0)), float(req.query.get("end", time.time()))
+        return web.json_response(self.store.coverage(start, end))
+
+    async def api_frame(self, req: web.Request) -> web.Response:
+        """JPEG from a recording at time t (nearest key frame at or before t)."""
+        cam, t = req.query.get("camera", ""), float(req.query.get("t", 0))
+        w = max(160, min(int(req.query.get("w", 640)), 1920))
+        seg = self.store.segment_at(cam, t)
+        if not seg:
+            return web.Response(status=404, text="no recording")
+        key = (seg["path"], round(t - seg["start"]), w)
+        data = self._frame_cache.get(key)
+        if data is None:
+            async with self._frame_sem:
+                data = await _extract_frame(os.path.join(self.cfg.storage_path, seg["path"]), t - seg["start"], w)
+            if not data:
+                return web.Response(status=404, text="no frame")
+            self._frame_cache[key] = data
+            while len(self._frame_cache) > 300:
+                self._frame_cache.pop(next(iter(self._frame_cache)))
+        return web.Response(body=data, content_type="image/jpeg", headers={"Cache-Control": "max-age=3600"})
+
     async def api_hours(self, req: web.Request) -> web.Response:
         return web.json_response(self.store.days(req.query.get("camera", "")))
 
@@ -258,11 +296,15 @@ class App:
         url = f"{go2rtc.API}/{tail}"
         if req.headers.get("Upgrade", "").lower() == "websocket":
             return await self._ws_proxy(req, url.replace("http://", "ws://"))
-        async with self.http.get(url, params=req.query) as r:
-            body = await r.read()
-            headers = {k: v for k, v in r.headers.items()
-                       if k.lower() in ("content-type", "cache-control")}
-            return web.Response(body=body, status=r.status, headers=headers)
+        try:
+            async with self.http.get(url, params=req.query, timeout=aiohttp.ClientTimeout(total=20)) as r:
+                body = await r.read()
+                headers = {k: v for k, v in r.headers.items()
+                           if k.lower() in ("content-type", "cache-control")}
+                return web.Response(body=body, status=r.status, headers=headers)
+        except (aiohttp.ClientError, asyncio.TimeoutError) as exc:
+            LOG.debug("go2rtc proxy %s: %s", tail, exc)
+            return web.Response(status=502, text="video service unavailable")
 
     async def _ws_proxy(self, req: web.Request, url: str) -> web.WebSocketResponse:
         assert self.http
@@ -287,6 +329,19 @@ class App:
         finally:
             await client.close()
         return client
+
+
+async def _extract_frame(path: str, offset: float, width: int) -> bytes | None:
+    try:
+        proc = await asyncio.create_subprocess_exec(
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-noaccurate_seek", "-skip_frame", "nokey",
+            "-ss", f"{max(0.0, offset):.2f}", "-i", path, "-frames:v", "1", "-vf", f"scale={width}:-2",
+            "-q:v", "5", "-f", "image2", "-c:v", "mjpeg", "pipe:1",
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+        out, _ = await asyncio.wait_for(proc.communicate(), 20)
+        return out or None
+    except (asyncio.TimeoutError, OSError):
+        return None
 
 
 def _write(path: str, data: bytes) -> None:

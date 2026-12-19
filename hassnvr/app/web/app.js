@@ -42,310 +42,402 @@ const camName = (id) => (CAMERAS.find((c) => c.id === id) || {}).name || id;
 function show(view) {
   document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + view));
-  if (view === "live") Live.start(); else Live.stop();
-  if (view === "live" && !CAMERAS.length) { show("cameras"); return; }
+  if (view === "video") Video.activate(); else Video.deactivate();
   if (view === "events") Events.load();
   if (view === "status") Status.load();
   if (view === "cameras") Cams.load();
-  if (view === "playback") Playback.resize();
   history.replaceState(null, "", "#" + view);
 }
 document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => show(b.dataset.view)));
 setInterval(() => { $("#clock").textContent = new Date().toLocaleString("da-DK"); }, 1000);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const now = () => Date.now() / 1000;
 
-/* ---------------- live ---------------- */
-const Live = {
-  running: false,
-  start() {
-    if (this.running) return;
-    this.running = true;
-    const cols = +$("#live-cols").value || Math.min(4, Math.ceil(Math.sqrt(CAMERAS.length || 1)));
-    $("#wall").style.setProperty("--cols", cols);
-    const wall = $("#wall");
-    wall.innerHTML = "";
-    for (const c of CAMERAS) {
-      const vs = document.createElement("video-stream");
-      vs.mode = "mse";
-      vs.background = false;
-      const tile = el("div", { class: "tile", title: c.name, onclick: () => this.open(c) },
-        vs, el("div", { class: "name" }, c.name),
-        el("div", { class: "rec" + (c.recorder.state === "recording" ? " on" : ""), title: "Optager: " + c.recorder.state }));
-      wall.append(tile);
-      vs.src = wsUrl(c.live);
-    }
-  },
-  stop() {
-    this.running = false;
-    $("#wall").innerHTML = "";
-    $("#single-video").innerHTML = "";
-    $("#single").classList.add("hidden");
-    $("#wall").classList.remove("hidden");
-  },
-  open(c) {
-    $("#wall").innerHTML = "";
-    $("#wall").classList.add("hidden");
-    $("#single").classList.remove("hidden");
-    $("#single-name").textContent = c.name;
-    const vs = document.createElement("video-stream");
-    vs.mode = "mse";
-    $("#single-video").innerHTML = "";
-    $("#single-video").append(vs);
-    vs.src = wsUrl(c.main);
-    $("#single-play").onclick = () => Playback.openAt(c.id, Date.now() / 1000 - 300);
-    this.current = c;
-  },
-};
-$("#single-back").onclick = () => { $("#single-video").innerHTML = ""; $("#single").classList.add("hidden"); $("#wall").classList.remove("hidden"); Live.running = false; Live.start(); };
-$("#live-cols").onchange = () => { Live.running = false; Live.start(); };
+/* load an image off-screen; resolves true when it arrived */
+function loadInto(img, url, timeout = 15000) {
+  return new Promise((resolve) => {
+    const pre = new Image();
+    const t = setTimeout(() => { pre.src = ""; resolve(false); }, timeout);
+    pre.onload = () => { clearTimeout(t); img.src = pre.src; resolve(true); };
+    pre.onerror = () => { clearTimeout(t); resolve(false); };
+    pre.src = url;
+  });
+}
 
-/* ---------------- playback ---------------- */
-const Playback = {
-  cam: null, day: localMidnight(Date.now() / 1000), segs: [], events: [],
-  view: [0, 86400], cur: null, seg: null, playing: false, rate: 1,
-  vids: [$("#v0"), $("#v1")], active: 0, preloaded: null,
-
-  refreshCameras() {
-    const sel = $("#pb-camera");
-    sel.innerHTML = "";
-    for (const c of CAMERAS) sel.append(el("option", { value: c.id }, c.name));
-    if (!CAMERAS.some((c) => c.id === this.cam)) this.cam = CAMERAS[0] && CAMERAS[0].id;
-    if (this.cam) sel.value = this.cam;
-  },
+/* ---------------- video: wall + single camera, live + recordings ---------------- */
+const Video = {
+  mode: "wall", cam: null, sel: null, live: true, t: now(), playing: false, rate: 1,
+  day: localMidnight(now()), view: [0, 0], cover: [], segs: [], events: [],
+  gen: 0, active: false, frameMode: false, seg: null, preloaded: null, vids: null, idx: 0, clock: null,
 
   init() {
-    const sel = $("#pb-camera");
-    this.refreshCameras();
-    sel.onchange = () => { this.cam = sel.value; this.reload(true); };
-    $("#pb-date").value = dateInputValue(this.day);
-    $("#pb-date").onchange = () => { const [y, m, d] = $("#pb-date").value.split("-").map(Number); this.day = new Date(y, m - 1, d).getTime() / 1000; this.reload(true); };
-    $("#pb-prevday").onclick = () => this.shiftDay(-1);
-    $("#pb-nextday").onclick = () => this.shiftDay(1);
-    $("#pb-zoom").onchange = () => this.zoom(+$("#pb-zoom").value);
-    $("#pb-play").onclick = () => this.toggle();
-    $("#pb-back").onclick = () => this.seek((this.cur ?? this.day) - 10);
-    $("#pb-fwd").onclick = () => this.seek((this.cur ?? this.day) + 10);
-    $("#pb-prevev").onclick = () => this.jumpEvent(-1);
-    $("#pb-nextev").onclick = () => this.jumpEvent(1);
-    $("#pb-speed").onchange = () => { this.rate = +$("#pb-speed").value; this.vids.forEach((v) => (v.playbackRate = this.rate)); };
-    $("#pb-mute").onclick = () => { const m = !this.vids[0].muted; this.vids.forEach((v) => (v.muted = m)); $("#pb-mute").textContent = m ? "🔇" : "🔊"; };
-    $("#pb-download").onclick = () => { if (this.seg) { const a = el("a", { href: "rec/" + this.seg.path, download: `${this.cam}-${this.seg.path.split("/").slice(-2).join("_")}` }); a.click(); } };
-    $("#pb-live").onclick = () => { const c = CAMERAS.find((x) => x.id === this.cam); show("live"); if (c) Live.open(c); };
+    this.vids = [$("#v0"), $("#v1")];
+    this.view = [this.day, this.day + 86400];
+    $("#v-date").value = dateInputValue(this.day);
+    $("#v-date").onchange = () => { const [y, m, d] = $("#v-date").value.split("-").map(Number); this.setDay(new Date(y, m - 1, d).getTime() / 1000); };
+    $("#v-prevday").onclick = () => this.shiftDay(-1);
+    $("#v-nextday").onclick = () => this.shiftDay(1);
+    $("#v-cols").onchange = () => this.renderWall();
+    $("#v-back").onclick = () => this.toWall();
+    $("#v-all").onclick = () => this.select(null);
+    $("#v-play").onclick = () => this.toggle();
+    $("#v-rew").onclick = () => this.seek(this.cur() - 10);
+    $("#v-fwd").onclick = () => this.seek(this.cur() + 10);
+    $("#v-prevev").onclick = () => this.jumpEvent(-1);
+    $("#v-nextev").onclick = () => this.jumpEvent(1);
+    $("#v-golive").onclick = () => this.goLive();
+    $("#v-speed").onchange = () => { this.rate = +$("#v-speed").value; this.vids.forEach((v) => (v.playbackRate = this.rate)); };
+    $("#v-mute").onclick = () => { const m = !this.vids[0].muted; this.vids.forEach((v) => (v.muted = m)); $("#v-mute").textContent = m ? "🔇" : "🔊"; };
+    $("#v-download").onclick = () => { if (this.seg) el("a", { href: "rec/" + this.seg.path, download: `${this.cam}-${this.seg.path.split("/").slice(-2).join("_")}` }).click(); };
+    $("#v-zoom").onchange = () => this.zoom(+$("#v-zoom").value);
     const cv = $("#timeline");
     cv.addEventListener("click", (e) => this.seek(this.xToTime(e.offsetX)));
     cv.addEventListener("mousemove", (e) => { this.hover = this.xToTime(e.offsetX); this.draw(); });
     cv.addEventListener("mouseleave", () => { this.hover = null; this.draw(); });
     cv.addEventListener("wheel", (e) => { e.preventDefault(); const span = this.view[1] - this.view[0]; this.zoom(Math.max(300, Math.min(86400, span * (e.deltaY > 0 ? 1.5 : 1 / 1.5))), this.xToTime(e.offsetX)); }, { passive: false });
     for (const v of this.vids) {
-      v.addEventListener("timeupdate", () => { if (v === this.vids[this.active]) this.onTime(); });
-      v.addEventListener("ended", () => { if (v === this.vids[this.active]) this.next(); });
-      v.addEventListener("play", () => { if (v === this.vids[this.active]) this.setPlaying(true); });
-      v.addEventListener("pause", () => { if (v === this.vids[this.active] && !v.ended) this.setPlaying(false); });
-      v.addEventListener("error", () => { if (v === this.vids[this.active]) { console.warn("video error", v.error); this.next(); } });
+      v.addEventListener("timeupdate", () => { if (v === this.vids[this.idx]) this.onVideoTime(); });
+      v.addEventListener("ended", () => { if (v === this.vids[this.idx]) this.nextSegment(); });
+      v.addEventListener("play", () => { if (v === this.vids[this.idx]) this.setPlaying(true); });
+      v.addEventListener("pause", () => { if (v === this.vids[this.idx] && !v.ended) this.setPlaying(false); });
+      v.addEventListener("error", () => { if (v === this.vids[this.idx] && !this.frameMode) this.useFrames("browseren kan ikke afspille videoen"); });
     }
     document.addEventListener("keydown", (e) => {
-      if (!$("#view-playback").classList.contains("active") || e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
-      if (e.code === "Space") { e.preventDefault(); this.toggle(); }
-      else if (e.code === "ArrowLeft") this.seek((this.cur ?? this.day) - (e.shiftKey ? 60 : 10));
-      else if (e.code === "ArrowRight") this.seek((this.cur ?? this.day) + (e.shiftKey ? 60 : 10));
+      if (!this.active || ["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName)) return;
+      if (e.code === "Escape") { if (this.mode === "single") this.toWall(); else if (this.sel) this.select(null); }
+      else if (e.code === "Space") { e.preventDefault(); this.toggle(); }
+      else if (e.code === "ArrowLeft") this.seek(this.cur() - (e.shiftKey ? 60 : 10));
+      else if (e.code === "ArrowRight") this.seek(this.cur() + (e.shiftKey ? 60 : 10));
       else if (e.code === "PageUp") this.jumpEvent(-1);
       else if (e.code === "PageDown") this.jumpEvent(1);
     });
     window.addEventListener("resize", () => this.resize());
-    $("#legend").innerHTML = "";
     for (const [n, c] of [["Optaget", "var(--rec)"], ["Person", "var(--person)"], ["Køretøj", "var(--vehicle)"], ["Dyr", "var(--animal)"], ["Andet", "var(--other)"]])
       $("#legend").append(el("span", {}, el("i", { style: `background:${c}` }), n));
-    setInterval(() => { if ($("#view-playback").classList.contains("active") && this.day + 86400 > Date.now() / 1000) this.reload(false); }, 30000);
+    // playback clock for the wall and for picture mode
+    this.clock = setInterval(() => this.tick(0.25), 250);
+    setInterval(() => { if (this.active && this.day + 86400 > now()) this.reload(); }, 30000);
   },
 
-  shiftDay(d) { const dt = new Date(this.day * 1000); dt.setDate(dt.getDate() + d); this.day = dt.getTime() / 1000; $("#pb-date").value = dateInputValue(this.day); this.reload(true); },
+  refreshCameras() { if (this.active && this.mode === "wall") this.renderWall(); },
+  activate() { this.active = true; document.body.classList.toggle("mode-wall", this.mode === "wall"); document.body.classList.toggle("mode-single", this.mode === "single"); if (this.mode === "wall") this.renderWall(); else this.renderSingle(); this.reload(); },
+  deactivate() { this.active = false; this.gen++; this.stopSingle(); $("#wall").innerHTML = ""; },
 
-  async reload(resetView) {
-    if (!this.cam) return;
-    if (resetView) { this.view = [this.day, this.day + 86400]; $("#pb-zoom").value = "86400"; }
-    const [segs, evs] = await Promise.all([
-      api("api/segments", { camera: this.cam, start: this.day - 3600, end: this.day + 86400 + 3600 }),
-      api("api/events", { camera: this.cam, start: this.day, end: this.day + 86400, limit: 2000 }),
-    ]);
-    this.segs = segs;
-    this.events = evs.sort((a, b) => a.start - b.start);
-    this.renderEvents();
-    this.resize();
+  cur() { return this.live ? now() : this.t; },
+  camera() { return CAMERAS.find((c) => c.id === this.cam); },
+
+  /* ---- modes ---- */
+  toWall() {
+    this.stopSingle();
+    this.mode = "wall"; this.cam = null;
+    document.body.classList.add("mode-wall"); document.body.classList.remove("mode-single");
+    $("#single").classList.add("hidden"); $("#wall").classList.remove("hidden"); $("#v-back").classList.add("hidden");
+    this.updateTitle();
+    this.renderWall(); this.reload();
   },
-
+  openCam(id, t) {
+    this.gen++;
+    this.mode = "single"; this.cam = id; this.sel = id; this.frameMode = false;
+    document.body.classList.add("mode-single"); document.body.classList.remove("mode-wall");
+    $("#wall").innerHTML = ""; $("#wall").classList.add("hidden"); $("#single").classList.remove("hidden"); $("#v-back").classList.remove("hidden");
+    this.updateTitle();
+    if (t != null) { this.live = false; this.t = t; }
+    this.reload().then(() => this.renderSingle());
+  },
   async openAt(camId, t) {
-    show("playback");
-    this.cam = camId; $("#pb-camera").value = camId;
-    this.day = localMidnight(t); $("#pb-date").value = dateInputValue(this.day);
-    await this.reload(true);
+    show("video");
+    const d = localMidnight(t);
+    if (d !== this.day) this.setDay(d, true);
+    this.openCam(camId, t);
     this.zoom(3600, t);
-    this.seek(t, true);
+    this.setPlaying(true);
   },
 
-  renderEvents() {
-    const list = $("#pb-evlist");
-    list.innerHTML = "";
-    $("#pb-evcount").textContent = `(${this.events.length})`;
-    for (const ev of [...this.events].reverse()) {
-      const img = ev.snapshot ? el("img", { src: "rec/" + ev.snapshot, loading: "lazy" }) : el("div", { class: "noimg" });
-      const row = el("div", { class: "evrow", onclick: () => this.seek(ev.start - 3, true) }, img,
-        el("div", {}, el("div", {}, el("span", { class: "badge", style: `background:${labelColor(ev.label)}` }, ev.label)),
-          el("div", {}, fmtTime(ev.start)), el("div", { class: "muted" }, ev.end ? fmtDur(ev.end - ev.start) : "igangværende")));
-      row.dataset.start = ev.start;
-      list.append(row);
+  /* ---- wall ---- */
+  renderWall() {
+    const gen = ++this.gen;
+    const wall = $("#wall"); wall.innerHTML = "";
+    const cols = +$("#v-cols").value || Math.min(4, Math.ceil(Math.sqrt(CAMERAS.length || 1)));
+    wall.style.setProperty("--cols", cols);
+    if (!CAMERAS.length) { wall.append(el("div", { class: "muted" }, "Ingen kameraer – tilføj dem på siden Kameraer.")); return; }
+    for (const c of CAMERAS) {
+      const img = el("img", { alt: c.name });
+      const msg = el("div", { class: "msg" }, "henter billede …");
+      const age = el("div", { class: "age" });
+      const max = el("button", { class: "maxbtn", title: "Vis stort (dobbeltklik)", onclick: (e) => { e.stopPropagation(); this.openCam(c.id, this.live ? null : this.t); } }, "⤢");
+      const tile = el("div", { class: "tile" + (this.sel === c.id ? " selected" : ""), title: `${c.name} – klik: vælg (hændelser og tidslinje for dette kamera) · dobbeltklik: stort billede`,
+        onclick: () => this.select(this.sel === c.id ? null : c.id),
+        ondblclick: () => this.openCam(c.id, this.live ? null : this.t) },
+        img, msg, el("div", { class: "name" }, c.name), age, max);
+      tile.dataset.id = c.id;
+      wall.append(tile);
+      this.tileLoop(c, img, msg, age, gen);
+    }
+    this.updateBadges();
+  },
+  async tileLoop(c, img, msg, age, gen) {
+    await sleep(Math.random() * 600);           // spread the requests
+    let lastOk = 0;
+    while (gen === this.gen && this.active) {
+      const live = this.live, t = Math.floor(this.t);
+      const url = live ? `go2rtc/api/frame.jpeg?src=${encodeURIComponent(c.live)}&_=${Date.now()}`
+                       : `api/frame?camera=${encodeURIComponent(c.id)}&t=${t}&w=640`;
+      const ok = await loadInto(img, url);
+      if (gen !== this.gen) return;
+      if (ok) { lastOk = Date.now(); msg.textContent = ""; msg.style.display = "none"; img.style.opacity = 1; age.textContent = live ? "" : fmtTime(t); }
+      else if (!live) { msg.textContent = "ingen optagelse på dette tidspunkt"; msg.style.display = ""; img.style.opacity = .15; age.textContent = ""; }
+      else if (Date.now() - lastOk > 20000) { msg.textContent = c.recorder && c.check && !c.check.ok ? `ingen forbindelse: ${c.check.error}` : "ingen forbindelse – prøver igen"; msg.style.display = ""; img.style.opacity = .3; }
+      await sleep(live ? (ok ? 2000 : 6000) : 900);
     }
   },
 
-  zoom(span, center) {
-    const c = center ?? this.cur ?? (this.view[0] + this.view[1]) / 2;
-    let a = c - span / 2;
-    a = Math.max(this.day - 3600, Math.min(a, this.day + 86400 + 3600 - span));
-    this.view = [a, a + span];
-    const opt = [...$("#pb-zoom").options].map((o) => +o.value).reduce((p, v) => Math.abs(v - span) < Math.abs(p - span) ? v : p);
-    $("#pb-zoom").value = String(opt);
-    this.draw();
+  select(id) {
+    this.sel = id;
+    document.querySelectorAll(".tile").forEach((x) => x.classList.toggle("selected", x.dataset.id === id));
+    this.updateTitle();
+    this.reload();
+  },
+  updateTitle() {
+    const name = this.sel ? camName(this.sel) : null;
+    $("#v-title").textContent = this.mode === "single" ? camName(this.cam) : name ? `Valgt: ${name}` : "Alle kameraer";
+    $("#v-all").classList.toggle("hidden", !(this.mode === "wall" && this.sel));
+    $("#tl-label").textContent = name ? `Tidslinje og hændelser – ${name}` : "Tidslinje og hændelser – alle kameraer";
   },
 
-  resize() {
-    const cv = $("#timeline");
-    const w = cv.clientWidth || 800;
-    cv.width = w * devicePixelRatio; cv.height = 70 * devicePixelRatio;
-    this.draw();
+  /* ---- single camera ---- */
+  stopSingle() {
+    $("#v-live").innerHTML = "";
+    for (const v of this.vids) { v.pause(); v.removeAttribute("src"); v.load(); v.classList.add("hidden"); }
+    $("#v-frame").classList.add("hidden");
+    this.seg = null; this.preloaded = null;
+  },
+  renderSingle() {
+    if (this.mode !== "single") return;
+    this.stopSingle();
+    const gen = ++this.gen;
+    this.updateBadges();
+    if (this.live) this.singleLive(gen);
+    else this.seek(this.t, true);
+  },
+  singleLive(gen) {
+    const c = this.camera(); if (!c) return;
+    $("#v-msg").classList.add("hidden");
+    if (!this.frameMode) {
+      const vs = document.createElement("video-stream");
+      vs.mode = "mse";
+      $("#v-live").append(vs);
+      vs.src = wsUrl(c.main);
+      // if no video shows within 7 s (e.g. H.265 the browser can't decode), switch to pictures
+      setTimeout(() => {
+        if (gen !== this.gen) return;
+        const v = vs.querySelector("video");
+        if (!v || !v.videoWidth) this.useFrames("live-video virker ikke i denne browser");
+      }, 7000);
+    } else this.frameLoop(gen);
+  },
+  useFrames(reason) {
+    if (this.mode !== "single") return;
+    this.frameMode = true;
+    const gen = ++this.gen;
+    $("#v-live").innerHTML = "";
+    for (const v of this.vids) { v.pause(); v.classList.add("hidden"); }
+    $("#v-badge").title = reason;
+    this.updateBadges();
+    if (!this.live && this.seg == null) this.seg = this.segAt(this.t);
+    this.frameLoop(gen);
+  },
+  async frameLoop(gen) {
+    const img = $("#v-frame"); img.classList.remove("hidden");
+    const c = this.camera();
+    while (gen === this.gen && this.active && c) {
+      const live = this.live;
+      const url = live ? `go2rtc/api/frame.jpeg?src=${encodeURIComponent(c.main)}&_=${Date.now()}`
+                       : `api/frame?camera=${encodeURIComponent(c.id)}&t=${Math.floor(this.t)}&w=1280`;
+      const ok = await loadInto(img, url);
+      if (gen !== this.gen) return;
+      $("#v-msg").classList.toggle("hidden", ok);
+      if (!ok) $("#v-msg").textContent = live ? "ingen forbindelse – prøver igen" : "ingen optagelse på dette tidspunkt";
+      await sleep(live ? (ok ? 1000 : 4000) : 700);
+    }
   },
 
-  xToTime(x) { const cv = $("#timeline"); return this.view[0] + (x / cv.clientWidth) * (this.view[1] - this.view[0]); },
-
-  draw() {
-    const cv = $("#timeline"); const ctx = cv.getContext("2d");
-    const W = cv.clientWidth, H = 70, r = devicePixelRatio;
-    ctx.setTransform(r, 0, 0, r, 0, 0);
-    ctx.clearRect(0, 0, W, H);
-    const [a, b] = this.view; const span = b - a;
-    const X = (t) => ((t - a) / span) * W;
-    // ticks
-    const step = span > 43200 ? 3600 : span > 10800 ? 1800 : span > 3600 ? 600 : span > 1200 ? 300 : 60;
-    ctx.fillStyle = cssVar("var(--muted)"); ctx.font = "11px system-ui"; ctx.strokeStyle = cssVar("var(--line)");
-    const first = Math.ceil(a / step) * step;
-    for (let t = first; t <= b; t += step) {
-      const x = Math.round(X(t)) + 0.5;
-      ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H - 16); ctx.stroke();
-      const d = new Date(t * 1000);
-      if (step >= 3600 && d.getHours() % 2) continue;
-      ctx.fillText(`${pad(d.getHours())}:${pad(d.getMinutes())}`, x + 2, H - 4);
-    }
-    // recordings
-    ctx.fillStyle = cssVar("var(--rec)");
-    for (const s of this.segs) { if (s.end < a || s.start > b) continue; ctx.fillRect(X(s.start), 8, Math.max(1, X(s.end) - X(s.start) + 0.5), 22); }
-    // events
-    for (const ev of this.events) {
-      const e = ev.end || Date.now() / 1000;
-      if (e < a || ev.start > b) continue;
-      ctx.fillStyle = cssVar(labelColor(ev.label));
-      ctx.fillRect(X(ev.start), 32, Math.max(3, X(e) - X(ev.start)), 18);
-    }
-    // now marker
-    const now = Date.now() / 1000;
-    if (now > a && now < b) { ctx.fillStyle = "#ffffff55"; ctx.fillRect(X(now), 0, 1, H - 16); }
-    // hover
-    if (this.hover != null) {
-      ctx.fillStyle = "#ffffff88"; ctx.fillRect(X(this.hover), 0, 1, H - 16);
-      ctx.fillStyle = "#fff"; ctx.fillText(fmtTime(this.hover), Math.min(X(this.hover) + 4, W - 54), 12);
-    }
-    // playhead
-    if (this.cur != null && this.cur >= a && this.cur <= b) {
-      ctx.fillStyle = cssVar("var(--accent)"); ctx.fillRect(X(this.cur) - 1, 0, 2, H - 16);
-    }
-  },
-
+  /* ---- recordings in single mode (real video) ---- */
   segAt(t) { return this.segs.find((s) => s.start <= t && t < s.end) || null; },
   segAfter(t) { return this.segs.find((s) => s.start >= t - 0.5) || null; },
-
-  async seek(t, autoplay) {
-    if (!this.segs.length || t < this.day - 3600 || t > this.day + 86400 + 3600) {
-      const d = localMidnight(t);
-      if (d !== this.day) { this.day = d; $("#pb-date").value = dateInputValue(d); await this.reload(true); }
-    }
-    let s = this.segAt(t);
-    if (!s) { s = this.segAfter(t); if (s) t = s.start; }
-    if (!s) { this.cur = t; this.draw(); this.updateTime(); $("#pb-empty").textContent = "Ingen optagelse her"; $("#pb-empty").classList.remove("hidden"); return; }
-    const play = autoplay || this.playing;
-    this.load(s, t - s.start, play);
-    if (t < this.view[0] || t > this.view[1]) this.zoom(this.view[1] - this.view[0], t);
-  },
-
-  load(s, offset, play) {
-    $("#pb-empty").classList.add("hidden");
-    const v = this.vids[this.active];
-    const other = this.vids[1 - this.active];
+  loadSeg(s, offset, play) {
+    $("#v-msg").classList.add("hidden");
+    const v = this.vids[this.idx], o = this.vids[1 - this.idx];
     if (this.preloaded && this.preloaded.seg === s) {
-      // swap to the preloaded element
-      other.currentTime = offset;
-      other.playbackRate = this.rate;
-      other.classList.remove("hidden"); v.classList.add("hidden"); v.pause();
-      this.active = 1 - this.active; this.preloaded = null;
-      if (play) other.play().catch(() => {});
+      o.currentTime = offset; o.playbackRate = this.rate;
+      o.classList.remove("hidden"); v.classList.add("hidden"); v.pause();
+      this.idx = 1 - this.idx; this.preloaded = null;
+      if (play) o.play().catch(() => {});
     } else {
       this.preloaded = null;
-      v.src = "rec/" + s.path;
-      v.playbackRate = this.rate;
-      const onMeta = () => { v.removeEventListener("loadedmetadata", onMeta); v.currentTime = Math.max(0, offset); v.playbackRate = this.rate; if (play) v.play().catch(() => {}); };
-      v.addEventListener("loadedmetadata", onMeta);
+      v.classList.remove("hidden");
+      v.src = "rec/" + s.path; v.playbackRate = this.rate;
+      const gen = this.gen;
+      const onData = () => { v.removeEventListener("loadeddata", onData); clearTimeout(guard); v.currentTime = Math.max(0, offset); v.playbackRate = this.rate; if (play) v.play().catch(() => {}); };
+      v.addEventListener("loadeddata", onData);
+      const guard = setTimeout(() => { if (gen === this.gen && !v.videoWidth && !this.frameMode) this.useFrames("browseren kan ikke afspille videoen"); }, 6000);
     }
-    this.seg = s; this.cur = s.start + offset;
+    this.seg = s; this.t = s.start + offset;
     this.draw(); this.updateTime(); this.highlight();
   },
-
-  onTime() {
-    const v = this.vids[this.active];
-    if (!this.seg) return;
-    this.cur = this.seg.start + v.currentTime;
+  onVideoTime() {
+    const v = this.vids[this.idx];
+    if (!this.seg || this.live || this.frameMode) return;
+    this.t = this.seg.start + v.currentTime;
     this.updateTime(); this.draw(); this.highlight();
-    // preload next segment when close to the end
-    const remain = (v.duration || 0) - v.currentTime;
-    if (remain < 8 && !this.preloaded) {
+    if ((v.duration || 0) - v.currentTime < 8 && !this.preloaded) {
       const n = this.segAfter(this.seg.end - 1);
-      if (n && n !== this.seg) {
-        const o = this.vids[1 - this.active];
-        o.src = "rec/" + n.path; o.preload = "auto"; o.load();
-        this.preloaded = { seg: n };
-      }
+      if (n && n !== this.seg) { const o = this.vids[1 - this.idx]; o.src = "rec/" + n.path; o.preload = "auto"; o.load(); this.preloaded = { seg: n }; }
     }
   },
-
-  async next() {
+  async nextSegment() {
     if (!this.seg) return;
-    let n = this.segAfter(this.seg.end - 1);
-    if (n === this.seg) n = this.segs[this.segs.indexOf(this.seg) + 1] || null;
-    if (!n) { await this.reload(false); n = this.segs.find((s) => s.start > this.seg.start) || null; }
-    if (n) this.load(n, 0, true); else this.setPlaying(false);
+    let n = this.segs.find((s) => s.start > this.seg.start) || null;
+    if (!n) { await this.reload(); n = this.segs.find((s) => s.start > this.seg.start) || null; }
+    if (n) this.loadSeg(n, 0, true);
+    else this.goLive();
   },
 
+  /* ---- time ---- */
+  tick(dt) {
+    if (!this.active) return;
+    const videoDriven = this.mode === "single" && !this.frameMode && !this.live;
+    if (!this.live && this.playing && !videoDriven) {
+      this.t += dt * this.rate;
+      if (this.t >= now() - 3) { this.goLive(); return; }
+      if (this.mode === "single") this.seg = this.segAt(this.t);
+    }
+    if (this.live || (this.playing && !videoDriven)) { this.updateTime(); this.draw(); }
+  },
+  seek(t, autoplay) {
+    if (t >= now() - 3) { this.goLive(); return; }
+    const d = localMidnight(t);
+    if (d !== this.day) { this.setDay(d, true); }
+    const wasLive = this.live;
+    this.live = false; this.t = t;
+    if (autoplay) this.setPlaying(true);
+    if (t < this.view[0] || t > this.view[1]) this.zoom(this.view[1] - this.view[0], t);
+    this.updateBadges(); this.highlight();
+    if (this.mode === "wall") { if (wasLive) this.renderWall(); this.draw(); this.updateTime(); return; }
+    // single camera
+    if (wasLive) { $("#v-live").innerHTML = ""; this.gen++; }
+    if (this.frameMode) { this.seg = this.segAt(t); this.draw(); this.updateTime(); if (wasLive) this.frameLoop(this.gen); return; }
+    let s = this.segAt(t);
+    if (!s) { s = this.segAfter(t); if (s) t = s.start; }
+    if (!s) { this.vids.forEach((v) => v.classList.add("hidden")); $("#v-msg").textContent = "Ingen optagelse her"; $("#v-msg").classList.remove("hidden"); this.seg = null; this.draw(); this.updateTime(); return; }
+    this.loadSeg(s, t - s.start, this.playing);
+  },
+  goLive() {
+    const was = this.live;
+    this.live = true; this.playing = false; this.setPlaying(false);
+    if (this.day !== localMidnight(now())) this.setDay(localMidnight(now()), true);
+    this.updateBadges();
+    if (!was || this.mode === "single") { if (this.mode === "wall") this.renderWall(); else this.renderSingle(); }
+    this.draw(); this.updateTime();
+  },
   toggle() {
-    const v = this.vids[this.active];
-    if (!this.seg) { const last = this.segs[this.segs.length - 1]; if (last) this.seek(Math.max(this.day, last.end - 300), true); return; }
-    if (v.paused) v.play().catch(() => {}); else v.pause();
+    if (this.live) { this.seek(now() - 60, true); return; }   // from live: play the last minute
+    const videoDriven = this.mode === "single" && !this.frameMode;
+    if (videoDriven && this.seg) { const v = this.vids[this.idx]; if (v.paused) v.play().catch(() => {}); else v.pause(); }
+    else this.setPlaying(!this.playing);
   },
-
-  setPlaying(p) { this.playing = p; $("#pb-play").textContent = p ? "⏸" : "▶"; },
-
+  setPlaying(p) { this.playing = p; $("#v-play").textContent = p ? "⏸" : "▶"; this.updateBadges(); },
   jumpEvent(dir) {
-    if (!this.events.length) return;
-    const t = this.cur ?? (dir > 0 ? this.day : this.day + 86400);
+    const t = this.cur();
     const evs = this.events;
     const target = dir > 0 ? evs.find((e) => e.start > t + 4) : [...evs].reverse().find((e) => e.start < t - 4);
     if (target) this.seek(target.start - 3, true);
   },
+  updateBadges() {
+    $("#v-golive").classList.toggle("on", this.live);
+    const b = $("#v-badge");
+    b.className = "v-badge" + (this.live ? " live" : "");
+    b.textContent = (this.live ? "● LIVE" : "OPTAGELSE") + (this.frameMode ? " · billeder" : "");
+  },
+  updateTime() { const t = this.cur(); $("#v-time").textContent = `${this.live ? "LIVE  " : ""}${fmtDate(t)}  ${fmtTime(t)}`; },
 
-  updateTime() { $("#pb-time").textContent = this.cur ? `${fmtDate(this.cur)}  ${fmtTime(this.cur)}` : "--:--:--"; },
-
-  highlight() {
-    if (this.cur == null) return;
-    let best = null;
-    for (const r of $("#pb-evlist").children) {
-      const ev = this.events.find((e) => e.start == r.dataset.start);
-      const on = ev && this.cur >= ev.start - 5 && this.cur <= (ev.end || ev.start) + 5;
-      r.classList.toggle("current", !!on);
-      if (on && !best) best = r;
+  /* ---- data + timeline ---- */
+  setDay(d, keepTime) {
+    this.day = d; $("#v-date").value = dateInputValue(d);
+    this.view = [d, d + 86400]; $("#v-zoom").value = "86400";
+    if (!keepTime && d !== localMidnight(now())) { this.live = false; this.t = d + 12 * 3600; this.playing = false; this.setPlaying(false); this.updateBadges(); if (this.mode === "wall") this.renderWall(); else this.renderSingle(); }
+    this.reload();
+  },
+  shiftDay(n) { const dt = new Date(this.day * 1000); dt.setDate(dt.getDate() + n); this.setDay(dt.getTime() / 1000); },
+  async reload() {
+    const a = this.day - 3600, b = this.day + 86400 + 3600;
+    const cam = this.mode === "single" ? this.cam : this.sel;
+    if (cam) {
+      [this.segs, this.events] = await Promise.all([
+        api("api/segments", { camera: cam, start: a, end: b }),
+        api("api/events", { camera: cam, start: this.day, end: this.day + 86400, limit: 2000 })]);
+    } else {
+      this.segs = [];
+      [this.cover, this.events] = await Promise.all([
+        api("api/coverage", { start: a, end: b }),
+        api("api/events", { start: this.day, end: this.day + 86400, limit: 2000 })]);
     }
+    this.events.sort((x, y) => x.start - y.start);
+    this.renderEvents(); this.resize();
+  },
+  renderEvents() {
+    const list = $("#v-evlist"); list.innerHTML = "";
+    $("#v-evcount").textContent = `(${this.events.length})`;
+    for (const ev of [...this.events].reverse()) {
+      const img = ev.snapshot ? el("img", { src: "rec/" + ev.snapshot, loading: "lazy" }) : el("div", { class: "noimg" });
+      const row = el("div", { class: "evrow", onclick: () => this.seek(ev.start - 3, true) }, img,
+        el("div", {}, el("div", {}, el("span", { class: "badge", style: `background:${labelColor(ev.label)}` }, ev.label)),
+          el("div", {}, (this.mode === "wall" && !this.sel ? camName(ev.camera) + " · " : "") + fmtTime(ev.start)),
+          el("div", { class: "muted" }, ev.end ? fmtDur(ev.end - ev.start) : "igangværende")));
+      row.dataset.start = ev.start;
+      list.append(row);
+    }
+  },
+  highlight() {
+    const t = this.cur();
+    for (const r of $("#v-evlist").children) {
+      const ev = this.events.find((e) => e.start == r.dataset.start);
+      r.classList.toggle("current", !this.live && !!ev && t >= ev.start - 5 && t <= (ev.end || ev.start) + 5);
+    }
+  },
+  zoom(span, center) {
+    const c = center ?? this.cur();
+    let a = c - span / 2;
+    a = Math.max(this.day - 3600, Math.min(a, this.day + 86400 + 3600 - span));
+    this.view = [a, a + span];
+    const opt = [...$("#v-zoom").options].map((o) => +o.value).reduce((p, v) => Math.abs(v - span) < Math.abs(p - span) ? v : p);
+    $("#v-zoom").value = String(opt);
+    this.draw();
+  },
+  resize() { const cv = $("#timeline"); const w = cv.clientWidth || 800; cv.width = w * devicePixelRatio; cv.height = 70 * devicePixelRatio; this.draw(); },
+  xToTime(x) { return this.view[0] + (x / $("#timeline").clientWidth) * (this.view[1] - this.view[0]); },
+  draw() {
+    const cv = $("#timeline"); if (!cv.clientWidth) return;
+    const ctx = cv.getContext("2d"), W = cv.clientWidth, H = 70, r = devicePixelRatio;
+    ctx.setTransform(r, 0, 0, r, 0, 0); ctx.clearRect(0, 0, W, H);
+    const [a, b] = this.view, span = b - a, X = (t) => ((t - a) / span) * W;
+    const step = span > 43200 ? 3600 : span > 10800 ? 1800 : span > 3600 ? 600 : span > 1200 ? 300 : 60;
+    ctx.fillStyle = cssVar("var(--muted)"); ctx.font = "11px system-ui"; ctx.strokeStyle = cssVar("var(--line)");
+    for (let t = Math.ceil(a / step) * step; t <= b; t += step) {
+      const x = Math.round(X(t)) + 0.5; ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H - 16); ctx.stroke();
+      const d = new Date(t * 1000); if (step >= 3600 && d.getHours() % 2) continue;
+      ctx.fillText(`${pad(d.getHours())}:${pad(d.getMinutes())}`, x + 2, H - 4);
+    }
+    ctx.fillStyle = cssVar("var(--rec)");
+    const rec = (this.mode === "single" || this.sel) ? this.segs.map((s) => [s.start, s.end]) : this.cover;
+    for (const [s, e] of rec) { if (e < a || s > b) continue; ctx.fillRect(X(s), 8, Math.max(1, X(e) - X(s) + 0.5), 22); }
+    for (const ev of this.events) {
+      const e = ev.end || now(); if (e < a || ev.start > b) continue;
+      ctx.fillStyle = cssVar(labelColor(ev.label)); ctx.fillRect(X(ev.start), 32, Math.max(3, X(e) - X(ev.start)), 18);
+    }
+    const n = now();
+    if (n > a && n < b) { ctx.fillStyle = "#ef4444aa"; ctx.fillRect(X(n), 0, 1, H - 16); }
+    if (this.hover != null) { ctx.fillStyle = "#ffffff88"; ctx.fillRect(X(this.hover), 0, 1, H - 16); ctx.fillStyle = "#fff"; ctx.fillText(fmtTime(this.hover), Math.min(X(this.hover) + 4, W - 54), 12); }
+    if (!this.live && this.t >= a && this.t <= b) { ctx.fillStyle = cssVar("var(--accent)"); ctx.fillRect(X(this.t) - 1, 0, 2, H - 16); }
   },
 };
 
@@ -374,7 +466,7 @@ const Events = {
       const d = new Date(ev.start * 1000).toDateString();
       if (d !== lastDay) { grid.append(el("div", { class: "day-head" }, fmtDate(ev.start))); lastDay = d; }
       const img = ev.snapshot ? el("img", { src: "rec/" + ev.snapshot, loading: "lazy" }) : el("div", { class: "noimg" });
-      grid.append(el("div", { class: "evcard", onclick: () => Playback.openAt(ev.camera, ev.start - 3) }, img,
+      grid.append(el("div", { class: "evcard", onclick: () => Video.openAt(ev.camera, ev.start - 3) }, img,
         el("div", { class: "meta" }, el("strong", {}, camName(ev.camera)),
           el("span", { class: "badge", style: `background:${labelColor(ev.label)}` }, ev.label)),
         el("div", { class: "meta muted" }, el("span", {}, fmtTime(ev.start)), el("span", {}, ev.end ? fmtDur(ev.end - ev.start) : "igangværende"))));
@@ -570,7 +662,7 @@ const Cams = {
       this.saved = true;
       this.busyState = null;
       await this.load();
-      Playback.refreshCameras();
+      Video.refreshCameras();
     } catch (e) {
       this.show({ ok: false, error: "Kunne ikke gemme: " + e.message });
     } finally {
@@ -581,7 +673,7 @@ const Cams = {
     const c = this.editing; if (!c) return;
     if (!confirm(`Slet kameraet "${c.name || c.host}"? Optagelserne bliver liggende, til oprydningen sletter dem.`)) return;
     this.setBusy("save");
-    try { await post("api/config/cameras/" + encodeURIComponent(c.id), null, "DELETE"); this.busyState = null; this.baseline = this.snapshot(); this.close(); await this.load(); Playback.refreshCameras(); }
+    try { await post("api/config/cameras/" + encodeURIComponent(c.id), null, "DELETE"); this.busyState = null; this.baseline = this.snapshot(); this.close(); await this.load(); Video.refreshCameras(); }
     catch (e) { this.show({ ok: false, error: "Kunne ikke slette: " + e.message }); }
     finally { this.setBusy(null); }
   },
@@ -624,12 +716,12 @@ const Status = {
 
 /* ---------------- boot ---------------- */
 (async function boot() {
-  CAMERAS = await api("api/cameras");
-  Playback.init();
+  CAMERAS = await api("api/cameras").catch(() => []);
+  Video.init();
   Events.init();
   Cams.init();
-  const view = (location.hash || "#live").slice(1);
-  show(["live", "playback", "events", "cameras", "status"].includes(view) ? view : "live");
-  if (view === "playback") Playback.reload(true);
-  else Playback.reload(true).catch(() => {});
+  let view = (location.hash || "#video").slice(1);
+  if (["live", "playback"].includes(view)) view = "video";
+  if (!["video", "events", "cameras", "status"].includes(view)) view = "video";
+  show(view === "video" && !CAMERAS.length ? "cameras" : view);
 })();

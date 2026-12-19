@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.4.0
+- **Live and Afspilning are one page: Video.** The wall shows every camera as pictures that refresh every ~2 s (stable, works for H.265 in every browser) – live, or from the recordings at the chosen time. Cameras without a recording at that time show "ingen optagelse".
+- **Click a camera to select it:** the timeline and the event list then show only that camera; the wall still shows all. Click again, "Vis alle" or Esc to go back to all cameras.
+- **Double-click (or ⤢) to fill the page** with one camera: real video for live and recordings, its own timeline; "← Videovæg" or Esc returns. If the browser cannot show the video (e.g. H.265), it switches to pictures by itself.
+- Combined timeline for all cameras (recorded periods + all events). Playing on the wall moves all cameras forward together.
+- Saving a camera no longer restarts the video service: only that camera is re-connected (before, every save paused all recordings for ~5 s).
+- No more tracebacks in the log when the video service is briefly unavailable; an offline camera is logged once instead of every minute and retried less often (up to 5 min).
+- New API: `api/frame?camera=&t=&w=` (picture from a recording), `api/coverage`.
+
 ## 0.3.3
 - Camera cards update by themselves: right after "Gem" the card shows the picture and ✅ from the test; pictures refresh every 5 s and status changes are picked up without clicking.
 - A changed camera forgets its old check result (no stale "forkert brugernavn") and is re-checked within seconds instead of waiting for the full round.

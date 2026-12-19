@@ -66,3 +66,25 @@ async def run(get_settings) -> None:
         rc = await proc.wait()
         LOG.warning("go2rtc exited rc=%s – restarting", rc)
         await asyncio.sleep(1)
+
+
+async def update_streams(http, add: dict[str, str], remove: list[str]) -> bool:
+    """Change streams in the running go2rtc without restarting it (other cameras keep recording)."""
+    import aiohttp
+    ok = True
+    try:
+        for name in remove:
+            async with http.delete(f"{API}/api/streams", params={"src": name},
+                                   timeout=aiohttp.ClientTimeout(total=5)) as r:
+                if r.status >= 400 and r.status != 404:
+                    ok = False
+        for name, src in add.items():
+            async with http.put(f"{API}/api/streams", params={"name": name, "src": src},
+                                timeout=aiohttp.ClientTimeout(total=5)) as r:
+                if r.status >= 400:
+                    LOG.warning("go2rtc: could not add stream %s: HTTP %s", name, r.status)
+                    ok = False
+    except Exception as exc:  # noqa: BLE001
+        LOG.warning("go2rtc API: %s", exc)
+        ok = False
+    return ok
