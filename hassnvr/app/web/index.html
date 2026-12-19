@@ -105,11 +105,11 @@
   <section id="view-cameras" class="view">
     <div class="toolbar">
       <button id="cam-add" class="primary">+ Tilføj kamera</button>
-      <span class="muted">Ændringer træder i kraft med det samme.</span>
+      <span class="muted">Klik på et kamera for at rette det. "Gem" tester kameraet og viser et billede – ændringer gælder med det samme.</span>
     </div>
     <div id="cam-list" class="cam-list"></div>
     <div id="cam-form" class="cam-form hidden">
-      <h3 id="cam-form-title">Tilføj kamera</h3>
+      <h3 id="cam-form-title">Nyt kamera</h3>
       <div class="form-grid">
         <label>Navn<input id="f-name" placeholder="fx Indkørsel (tom = IP-adressen)"></label>
         <label>IP-adresse<input id="f-host" placeholder="10.99.98.125"></label>
@@ -138,9 +138,10 @@
         </div>
       </details>
       <div class="form-actions">
-        <button id="f-test">Test forbindelse</button>
         <button id="f-save" class="primary">Gem</button>
-        <button id="f-cancel">Annuller</button>
+        <button id="f-test" title="Henter et billede fra kameraet uden at gemme">Vis billede</button>
+        <button id="f-cancel">Luk</button>
+        <span id="f-state" class="form-state"></span>
         <button id="f-delete" class="danger hidden">Slet kamera</button>
       </div>
       <div id="f-result" class="test-result hidden"></div>

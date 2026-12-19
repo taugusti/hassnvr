@@ -193,7 +193,7 @@ class App:
                     {"error": f"IP-adressen {key} bruges allerede af kameraet \"{c.get('name') or other}\""},
                     status=409)
         saved = self.cams.save(data)
-        await self.apply_cameras()
+        asyncio.create_task(self.apply_cameras())
         saved.pop("password", None)
         return web.json_response(saved)
 
@@ -213,7 +213,7 @@ class App:
     async def cfg_delete(self, req: web.Request) -> web.Response:
         if not self.cams.delete(req.match_info["id"]):
             raise web.HTTPNotFound()
-        await self.apply_cameras()
+        asyncio.create_task(self.apply_cameras())
         return web.json_response({"ok": True})
 
     async def api_status(self, _req: web.Request) -> web.Response:

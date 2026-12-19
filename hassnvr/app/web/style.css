@@ -79,7 +79,6 @@ th { color: var(--muted); font-weight: 600; }
 /* cameras */
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
 button.danger { border-color: #ef4444; color: #fca5a5; }
-button:disabled { opacity: .5; cursor: wait; }
 .cam-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 10px; }
 .camcard { background: var(--panel); border-radius: 6px; overflow: hidden; cursor: pointer; }
 .camcard:hover { outline: 1px solid var(--accent); }
@@ -97,3 +96,12 @@ details { margin: 6px 0 12px; } summary { cursor: pointer; color: var(--muted); 
 .form-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .test-result { margin-top: 12px; padding: 10px; border-radius: 6px; background: var(--panel2); }
 .test-result img { display: block; max-width: 100%; border-radius: 4px; margin-top: 8px; }
+
+.form-actions { align-items: center; }
+.form-actions #f-delete { margin-left: auto; }
+.form-state { font-size: 13px; }
+.form-state.warn { color: #f59e0b; } .form-state.ok { color: #22c55e; }
+button:disabled { opacity: .4; cursor: not-allowed; }
+button.primary:disabled { background: var(--panel2); border-color: var(--line); color: var(--muted); }
+.camcard.selected { outline: 2px solid var(--accent); }
+.cam-list.locked { pointer-events: none; opacity: .5; }

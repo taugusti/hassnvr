@@ -391,13 +391,17 @@ const post = async (path, body, method = "POST") => {
 };
 const F = ["name", "host", "type", "username", "password", "record", "rtsp_port", "url", "sub_url", "events", "bridge_camera"];
 const Cams = {
-  list: [], editing: null, defUser: "",
+  list: [], editing: null, defUser: "", baseline: "", busyState: null, session: 0,
   init() {
     $("#cam-add").onclick = () => this.edit(null);
     $("#f-cancel").onclick = () => this.close();
     $("#f-test").onclick = () => this.test();
     $("#f-save").onclick = () => this.save();
     $("#f-delete").onclick = () => this.remove();
+    for (const id of [...F.map((f) => "#f-" + f), "#f-audio", "#f-enabled"]) {
+      $(id).addEventListener("input", () => this.refresh());
+      $(id).addEventListener("change", () => this.refresh());
+    }
   },
   async load() {
     const [cfg, live] = await Promise.all([api("api/config/cameras"), api("api/cameras")]);
@@ -409,37 +413,49 @@ const Cams = {
       const st = live.find((x) => x.id === c.id);
       const k = st && st.check;
       const state = c.enabled === false ? el("span", { class: "muted" }, "slået fra")
+        : !c.has_password && !cfg.has_default_password ? el("span", { class: "bad" }, "⚠ mangler kodeord")
         : !k ? el("span", { class: "muted" }, "tester…")
         : k.ok ? el("span", { class: "ok" }, `✅ ${k.codec.toUpperCase()} ${k.width}×${k.height}`)
         : el("span", { class: "bad" }, "❌ " + k.error);
       const thumb = el("div", { class: "thumb" });
       if (st && k && k.ok) thumb.append(el("img", { src: `go2rtc/api/frame.jpeg?src=${encodeURIComponent(st.live)}&t=${Date.now()}`, loading: "lazy" }));
       else thumb.append(c.host || "");
-      box.append(el("div", { class: "camcard", onclick: () => this.edit(c) }, thumb,
+      const card = el("div", { class: "camcard" + (this.editing && this.editing.id === c.id ? " selected" : ""), onclick: () => this.edit(c) }, thumb,
         el("div", { class: "meta" }, el("strong", {}, c.name || c.host || c.url),
           el("div", { class: "sub" }, [c.name ? c.host : "", c.type || "RTSP", { continuous: "optager hele tiden", events: "optager ved hændelser", off: "optager ikke" }[c.record || "continuous"]].filter(Boolean).join(" · ")),
-          el("div", {}, state))));
+          el("div", {}, state)));
+      card.dataset.id = c.id;
+      box.append(card);
     }
   },
+
+  /* ---- form state ---- */
   edit(c) {
-    if (this.saving) return;   // do not switch camera while a test/save is running
+    if (this.busyState) return;                       // locked while testing/saving
+    if (this.dirty() && !confirm("Du har ændringer der ikke er gemt. Kassér dem?")) return;
+    this.session++;
     this.editing = c;
-    this.session = (this.session || 0) + 1;
     $("#cam-form").classList.remove("hidden");
-    $("#cam-form-title").textContent = c ? `Ret kamera: ${c.name || c.host}` : "Tilføj kamera";
     for (const f of F) $("#f-" + f).value = c ? (c[f] ?? "") : "";
     if (!c) { $("#f-type").value = "milesight"; $("#f-record").value = "continuous"; $("#f-username").value = this.defUser; }
     if (c && c.type === undefined) $("#f-type").value = "";
     if (c && !c.record) $("#f-record").value = "continuous";
-    $("#f-password").placeholder = c && c.has_password ? "uændret (gemt)" : "";
     $("#f-audio").checked = !!(c && c.audio);
     $("#f-enabled").checked = !(c && c.enabled === false);
-    $("#f-delete").classList.toggle("hidden", !c);
-    $("#f-result").classList.add("hidden");
-    $("#cam-form").scrollIntoView({ behavior: "smooth" });
-    $("#f-host").focus();
+    this.baseline = c ? this.snapshot() : "";
+    $("#f-result").classList.add("hidden"); $("#f-result").innerHTML = "";
+    this.saved = false;
+    document.querySelectorAll(".camcard").forEach((x) => x.classList.toggle("selected", !!c && x.dataset.id === c.id));
+    this.refresh();
+    $("#cam-form").scrollIntoView({ behavior: "smooth", block: "nearest" });
+    $(c ? "#f-password" : "#f-host").focus();
   },
-  close() { $("#cam-form").classList.add("hidden"); this.editing = null; },
+  close() {
+    if (this.busyState) return;
+    if (this.dirty() && !confirm("Du har ændringer der ikke er gemt. Kassér dem?")) return;
+    $("#cam-form").classList.add("hidden"); this.editing = null; this.baseline = "";
+    document.querySelectorAll(".camcard").forEach((x) => x.classList.remove("selected"));
+  },
   data() {
     const d = {};
     for (const f of F) { const v = $("#f-" + f).value.trim(); if (v) d[f] = f === "rtsp_port" ? +v : v; }
@@ -448,12 +464,37 @@ const Cams = {
     if (this.editing) d.id = this.editing.id;
     return d;
   },
-  busy(b, text) {
-    for (const id of ["#f-test", "#f-save", "#f-delete", "#cam-add"]) $(id).disabled = b;
-    $("#cam-list").style.pointerEvents = b ? "none" : "";
-    $("#cam-list").style.opacity = b ? ".5" : "";
-    if (text) { const r = $("#f-result"); r.classList.remove("hidden"); r.innerHTML = `<span class="muted">${text}</span>`; }
+  snapshot() { return JSON.stringify(this.data()); },
+  dirty() { return !$("#cam-form").classList.contains("hidden") && this.snapshot() !== this.baseline && !!(this.editing || $("#f-host").value || $("#f-url").value); },
+
+  /* one place that decides what every button and label shows */
+  refresh() {
+    const c = this.editing, busy = this.busyState, dirty = this.dirty();
+    const hasAddr = !!($("#f-host").value.trim() || $("#f-url").value.trim());
+    $("#cam-form-title").textContent = c ? `Ret kamera: ${c.name || c.host}` : "Nyt kamera";
+    $("#f-username").placeholder = `${this.defUser} (standard)`;
+    $("#f-password").placeholder = c && c.has_password ? "•••••• (gemt – udfyld kun for at ændre)" : "";
+    const save = $("#f-save"), test = $("#f-test");
+    save.textContent = busy === "test-save" ? "Tester…" : busy === "save" ? "Gemmer…" : c ? "Gem ændringer" : "Tilføj kamera";
+    save.disabled = !!busy || !dirty || !hasAddr;
+    test.textContent = busy === "test" ? "Tester…" : "Vis billede";
+    test.disabled = !!busy || !hasAddr;
+    $("#f-cancel").textContent = dirty ? "Fortryd" : "Luk";
+    $("#f-cancel").disabled = !!busy;
+    $("#f-delete").classList.toggle("hidden", !c);
+    $("#f-delete").disabled = !!busy;
+    $("#cam-add").disabled = !!busy;
+    $("#cam-list").classList.toggle("locked", !!busy);
+    const st = $("#f-state");
+    if (busy === "test" || busy === "test-save") { st.className = "form-state muted"; st.textContent = "Tester forbindelsen og henter et billede – op til 30 sekunder …"; }
+    else if (busy === "save") { st.className = "form-state muted"; st.textContent = "Gemmer …"; }
+    else if (!hasAddr) { st.className = "form-state muted"; st.textContent = "Udfyld IP-adresse for at fortsætte"; }
+    else if (dirty) { st.className = "form-state warn"; st.textContent = "● Ikke gemte ændringer"; }
+    else if (this.saved) { st.className = "form-state ok"; st.textContent = "✓ Gemt – kameraet optager"; }
+    else { st.className = "form-state muted"; st.textContent = c ? "Ingen ændringer" : ""; }
   },
+  setBusy(b) { this.busyState = b; this.refresh(); },
+
   show(res) {
     const r = $("#f-result"); r.classList.remove("hidden"); r.innerHTML = "";
     if (res.ok) {
@@ -467,44 +508,45 @@ const Cams = {
     }
     return res.ok;
   },
-  async test() {
-    this.saving = true;
-    this.busy(true, "Tester forbindelsen og henter et billede … (op til 30 s)");
+  async runTest(mode) {
+    this.setBusy(mode);
     try { return this.show(await post("api/config/test", this.data())); }
     catch (e) { return this.show({ ok: false, error: e.message }); }
-    finally { this.busy(false); this.saving = false; }
+  },
+  async test() {
+    const session = this.session;
+    try { await this.runTest("test"); } finally { if (session === this.session) this.setBusy(null); }
   },
   async save() {
-    const d = this.data();
-    const session = this.session;
-    if (!d.host && !d.url) { this.show({ ok: false, error: "IP-adresse mangler" }); return; }
-    this.saving = true;
+    const session = this.session, d = this.data();
     try {
-    let ok = true;
-    if (d.enabled !== false) ok = await this.test();
-    if (session !== this.session) return;
-    if (!ok && !confirm("Kameraet virker ikke med disse indstillinger. Gem alligevel?")) return;
-    this.busy(true);
-    try {
+      let ok = true;
+      if (d.enabled !== false) ok = await this.runTest("test-save");
+      if (session !== this.session) return;
+      if (!ok) { this.setBusy(null); if (!confirm("Kameraet svarer ikke med disse indstillinger (se fejlen). Gem alligevel?")) return; }
+      this.setBusy("save");
       const saved = await post("api/config/cameras", d);
       if (session !== this.session) return;
-      this.editing = { ...saved, has_password: true };
-      $("#f-result").prepend(el("div", { class: "ok" }, "Gemt – kameraet optager nu" + (ok ? "." : " (når det kan nås).")));
-      $("#cam-form-title").textContent = `Ret kamera: ${saved.name || saved.host}`;
-      $("#f-delete").classList.remove("hidden");
-      $("#f-password").value = ""; $("#f-password").placeholder = "uændret (gemt)";
+      this.editing = { ...saved, has_password: !!(d.password || (this.editing && this.editing.has_password)) };
+      $("#f-password").value = "";
+      this.baseline = this.snapshot();
+      this.saved = true;
+      this.busyState = null;
       await this.load();
       Playback.refreshCameras();
-    } catch (e) { this.show({ ok: false, error: "Kunne ikke gemme: " + e.message }); }
-    finally { this.busy(false); }
-    } finally { this.saving = false; }
+    } catch (e) {
+      this.show({ ok: false, error: "Kunne ikke gemme: " + e.message });
+    } finally {
+      if (session === this.session) this.setBusy(null);
+    }
   },
   async remove() {
     const c = this.editing; if (!c) return;
     if (!confirm(`Slet kameraet "${c.name || c.host}"? Optagelserne bliver liggende, til oprydningen sletter dem.`)) return;
-    this.busy(true);
-    try { await post("api/config/cameras/" + encodeURIComponent(c.id), null, "DELETE"); this.close(); await this.load(); Playback.refreshCameras(); }
-    finally { this.busy(false); }
+    this.setBusy("save");
+    try { await post("api/config/cameras/" + encodeURIComponent(c.id), null, "DELETE"); this.busyState = null; this.baseline = this.snapshot(); this.close(); await this.load(); Playback.refreshCameras(); }
+    catch (e) { this.show({ ok: false, error: "Kunne ikke slette: " + e.message }); }
+    finally { this.setBusy(null); }
   },
 };
 

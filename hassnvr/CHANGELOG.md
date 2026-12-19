@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.2
+- Clearer camera form: the save button is greyed out until something has changed since the last save, and says what it does ("Tilføj kamera" / "Gem ændringer" → "Tester…" → "Gemmer…"). A status line shows *Ingen ændringer*, *● Ikke gemte ændringer* or *✓ Gemt*.
+- "Test forbindelse" renamed to "Vis billede" (shows a picture without saving). Close asks before discarding unsaved changes; the selected camera is highlighted.
+- Saving answers immediately; the camera restarts in the background.
+
 ## 0.3.1
 - Fix: clicking another camera while "Gem" was testing made the next save overwrite the previous camera. The camera list is now locked while testing/saving, and the form can no longer be re-pointed after a save.
 - Two cameras can no longer have the same IP address (the server refuses it with a clear message).
