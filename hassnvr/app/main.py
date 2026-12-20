@@ -171,6 +171,7 @@ class App:
             web.get("/api/h264", self.h264),
             web.get("/api/keyframe", self.keyframe),
             web.get("/api/clip", self.clip),
+            web.get("/api/diag/motion", self.diag_motion),
             web.post("/api/streaminfo", self.streaminfo_run),
             web.get("/api/ui-mode", self.ui_mode_get),
             web.post("/api/ui-mode", self.ui_mode_set),
@@ -490,6 +491,25 @@ class App:
             if len(p) > 1 and "K" in p[1] and pt <= t + 0.01:
                 kf = max(kf, pt)
         return web.json_response({"t": round(kf, 3)})
+
+    async def diag_motion(self, req: web.Request) -> web.Response:
+        """Diagnostics: how many of a recording's frames actually differ (a camera can send 15 fps but repeat
+        the same picture, e.g. with a long night exposure)."""
+        full = self._rec_path(req.query.get("path", ""))
+        secs = min(60.0, float(req.query.get("seconds", 20)))
+        proc = await asyncio.create_subprocess_exec(
+            "ffmpeg", "-hide_banner", "-nostdin", "-t", f"{secs}", "-i", full, "-an",
+            "-vf", "scale=640:-2,mpdecimate=hi=64*4:lo=64*2:frac=0.1,showinfo", "-f", "null", "-",
+            stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE)
+        _, err = await proc.communicate()
+        txt = err.decode(errors="replace")
+        kept = len(re.findall(r"Parsed_showinfo[^\n]*\bn:\s*\d+", txt))
+        total = re.findall(r"frame=\s*(\d+)", txt)
+        times = [float(x) for x in re.findall(r"pts_time:([0-9.]+)", txt)]
+        return web.json_response({"seconds": secs, "distinct_frames": kept,
+                                  "distinct_fps": round(kept / secs, 2) if secs else None,
+                                  "last_frame_counter": int(total[-1]) if total else None,
+                                  "distinct_times": [round(t, 2) for t in times[:40]]})
 
     async def clip(self, req: web.Request) -> web.StreamResponse:
         """A recorded segment from key frame ss on, copied (no re-encoding) as one sequential fragmented MP4.

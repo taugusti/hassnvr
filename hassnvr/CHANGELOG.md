@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.14.2
+- Diagnostics: `api/diag/motion?path=` counts how many frames of a recording actually differ.
+
 ## 0.14.1
 - Enlarged playback streams the recording from the server starting at a key frame (`api/clip`, copied – no re-encoding) instead of letting the browser seek inside the index-less recording file, which made it hunt through the file, start slowly and stall (≈1 picture per 2 s). New `api/keyframe` finds the start point.
 
