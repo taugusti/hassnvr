@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.10.0
+- View mode per device (Indstillinger → "Visning på denne enhed"): **Enkel** or **Avanceret** (as before). Stored in the browser / app on that device only.
+  - Enkel: the wall is always live with no timeline or buttons; one click on a camera opens it enlarged (full screen); controls and timeline in the enlarged view never hide; going back always returns to the live wall.
+- Back from an enlarged camera returns to where it was opened from (events page or wall), in both modes.
+
 ## 0.9.3
 - Full screen: controls and timeline stay visible below the picture whenever there is room; they only float on the picture (and hide after 3 s) when the picture fills the whole screen. Fixes the timeline/back button not reacting on phones (taps hit hidden controls).
 - Back button moved into the controls row ("← Væg"); the camera name is a small label on the picture, away from the phone's status bar.

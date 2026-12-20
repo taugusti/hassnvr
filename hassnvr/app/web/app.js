@@ -40,6 +40,12 @@ let CAMERAS = [];
 const camName = (id) => (CAMERAS.find((c) => c.id === id) || {}).name || id;
 
 /* ---------------- navigation ---------------- */
+/* view mode for this device (browser / HA app): "simple" or "advanced" */
+const UI_MODE = (() => { try { return localStorage.getItem("nvr-mode") || "advanced"; } catch (e) { return "advanced"; } })();
+const SIMPLE = UI_MODE === "simple";
+document.body.classList.toggle("simple", SIMPLE);
+function setUiMode(m) { try { localStorage.setItem("nvr-mode", m); } catch (e) {} location.reload(); }
+
 function show(view) {
   document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + view));
@@ -153,7 +159,7 @@ const Video = {
     this.vids = [$("#v0"), $("#v1")];
     // "←" / Esc go through history so the phone's back button and ours behave the same
     $("#v-back").onclick = () => this.back();
-    window.addEventListener("popstate", () => { if (this.mode === "single") this.toWall(); });
+    window.addEventListener("popstate", () => { if (this.mode === "single") { this.toWall(); this.returnFrom(); } });
     $("#v-play").onclick = () => this.toggle();
     $("#v-rew").onclick = () => this.seek(this.cur() - 10);
     $("#v-fwd").onclick = () => this.seek(this.cur() + 10);
@@ -265,7 +271,7 @@ const Video = {
     let idleT = null;
     const wake = () => {
       document.body.classList.remove("fs-idle"); clearTimeout(idleT);
-      if (document.fullscreenElement && document.body.classList.contains("fs-over"))
+      if (document.fullscreenElement && document.body.classList.contains("fs-over") && !SIMPLE)
         idleT = setTimeout(() => document.body.classList.add("fs-idle"), 3000);
     };
     this._wake = wake;
@@ -303,11 +309,17 @@ const Video = {
 
   /* ---- modes ---- */
   back() {
-    if (history.state && history.state.nvrSingle) history.back();   // popstate -> toWall
-    else this.toWall();
+    if (history.state && history.state.nvrSingle) history.back();   // popstate -> toWall (+ returnFrom)
+    else { this.toWall(); this.returnFrom(); }
+  },
+  /* after leaving an enlarged camera: back to where it was opened from */
+  returnFrom() {
+    const from = this.from; this.from = null;
+    if (from === "events") setTimeout(() => show("events"), 0);
   },
   toWall() {
     this._fsFromWall = false;
+    if (SIMPLE) { this.live = true; this.playing = false; this.sel = null; }
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     this.stopSingle();
     this.mode = "wall"; this.cam = null;
@@ -317,7 +329,8 @@ const Video = {
     this.updateTitle();
     this.renderWall(); this.reload();
   },
-  openCam(id, t) {
+  openCam(id, t, from = null) {
+    this.from = from;
     if (!(history.state && history.state.nvrSingle)) history.pushState({ nvrSingle: id }, "", "#video");
     else history.replaceState({ nvrSingle: id }, "", "#video");
     this.gen++;
@@ -341,7 +354,7 @@ const Video = {
   },
   async openAt(camId, t) {
     show("video");
-    this.openCam(camId, t);
+    this.openCam(camId, t, "events");          // back returns to the events page
     this.setPlaying(true);
   },
 
@@ -360,9 +373,9 @@ const Video = {
       let tile;
       const startAt = () => { if (this.live) return null; const s = parseFloat(tile.dataset.shown); return isFinite(s) && s > 0 ? s : this.t; };
       const max = el("button", { class: "maxbtn", title: "Vis stort (dobbeltklik)", onclick: (e) => { e.stopPropagation(); this.enterFull(); this.openCam(c.id, startAt()); } }, "⤢");
-      tile = el("div", { class: "tile" + (this.sel === c.id ? " selected" : ""), title: `${c.name} – klik: vælg (hændelser og tidslinje for dette kamera) · dobbeltklik: stort billede`,
-        onclick: () => this.select(this.sel === c.id ? null : c.id),
-        ondblclick: () => { this.enterFull(); this.openCam(c.id, startAt()); } },
+      tile = el("div", { class: "tile" + (this.sel === c.id ? " selected" : ""), title: SIMPLE ? `${c.name} – klik: stort billede` : `${c.name} – klik: vælg (hændelser og tidslinje for dette kamera) · dobbeltklik: stort billede`,
+        onclick: () => { if (SIMPLE) { this.enterFull(); this.openCam(c.id, null); } else this.select(this.sel === c.id ? null : c.id); },
+        ondblclick: () => { if (SIMPLE) return; this.enterFull(); this.openCam(c.id, startAt()); } },
         img, msg, el("div", { class: "name" }, c.name), age, max);
       tile.dataset.id = c.id;
       wall.append(tile);
@@ -1106,7 +1119,12 @@ const Status = {
         <br><span class="muted">${st.events.entities.length} entiteter${st.events.last_error ? ` – ${st.events.last_error}` : ""}</span></div>
       <div class="sys-item"><strong>Billedrate / nøglebilleder</strong> <button id="st-measure">Mål nu</button>
         <br><span id="st-mstate" class="muted">måles automatisk hver 6. time</span></div>
+      <div class="sys-item"><strong>Visning på denne enhed</strong>
+        <select id="st-uimode"><option value="simple">Enkel</option><option value="advanced">Avanceret</option></select>
+        <br><span class="muted">Enkel: væggen viser altid live – klik på et kamera for stort billede. Gælder kun denne telefon/browser.</span></div>
       <div class="sys-item muted">hassnvr ${st.version}</div>`;
+    $("#st-uimode").value = UI_MODE;
+    $("#st-uimode").onchange = (e) => setUiMode(e.target.value);
     $("#st-measure").onclick = async () => {
       await fetch("api/streaminfo", { method: "POST" }).catch(() => {});
       $("#st-mstate").textContent = "måler – tager ca. 30 sekunder…";

@@ -267,3 +267,7 @@ body.rot #timeline { height: 40px; }
 body.mode-single .v-badge { left: auto; right: 10px; }
 .back-btn { font-weight: 600; }
 body.rot .v-name { left: auto; right: 10px; }   /* turned page: keeps the label away from the phone's status bar */
+
+/* simple mode: the wall is live only – no timeline, buttons or legend; tiles open on one click */
+body.simple.mode-wall .v-dock, body.simple.mode-wall .legend, body.simple .tile .maxbtn { display: none; }
+body.simple .tile { cursor: pointer; }
