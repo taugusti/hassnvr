@@ -927,7 +927,7 @@ const Cams = {
     $("#f-test").onclick = () => this.test();
     $("#f-save").onclick = () => this.save();
     $("#f-delete").onclick = () => this.remove();
-    for (const id of [...F.map((f) => "#f-" + f), "#f-audio", "#f-enabled", "#f-camera_ai"]) {
+    for (const id of [...F.map((f) => "#f-" + f), "#f-audio", "#f-enabled", "#f-camera_ai", "#f-plates"]) {
       $(id).addEventListener("input", () => this.refresh());
       $(id).addEventListener("change", () => this.refresh());
     }
@@ -1009,6 +1009,7 @@ const Cams = {
     if (c && c.type === undefined) $("#f-type").value = "";
     if (c && !c.record) $("#f-record").value = "continuous";
     $("#f-audio").checked = !!(c && c.audio);
+    $("#f-plates").checked = !!(c && c.plates);
     $("#f-camera_ai").checked = c && c.camera_ai != null ? !!c.camera_ai : ((c && c.type) || $("#f-type").value) === "milesight";
     $("#f-enabled").checked = !(c && c.enabled === false);
     this.baseline = c ? this.snapshot() : "";
@@ -1030,6 +1031,7 @@ const Cams = {
     for (const f of F) { const v = $("#f-" + f).value.trim(); if (v) d[f] = f === "rtsp_port" ? +v : v; }
     d.audio = $("#f-audio").checked;
     d.camera_ai = $("#f-camera_ai").checked;
+    d.plates = $("#f-plates").checked;
     if (!$("#f-enabled").checked) d.enabled = false;
     if (this.editing) d.id = this.editing.id;
     return d;

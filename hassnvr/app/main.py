@@ -16,6 +16,7 @@ from aiohttp import web
 import camcheck
 import streaminfo
 import onvif_events
+import plates as plates_mod
 import cameras as cameras_mod
 import go2rtc
 import ha_events
@@ -53,6 +54,7 @@ class App:
         self._frame_sem = asyncio.Semaphore(3)
         self.live = live_mod.Live()
         self.sinfo = streaminfo.StreamInfo()
+        self.plates = plates_mod.Plates(lambda: self.cfg)
         self._h264_sem = asyncio.Semaphore(2)
         self._frame_cache: dict = {}
 
@@ -64,6 +66,8 @@ class App:
         cam = next((c for c in self.cfg.cameras if c.id == cam_id), None)
         if not cam or not self.http:
             return
+        if cam.plates:
+            self.plates.trigger(self.http, cam_id, f"hændelse {ev_id}")
         rel = f"snapshots/{cam_id}/{time.strftime('%Y-%m-%d', time.gmtime())}/{ev_id}.jpg"
         dst = os.path.join(self.cfg.storage_path, rel)
         try:
@@ -86,6 +90,7 @@ class App:
         self._start_recorders(self.cfg.cameras)
         self._restart_watchers()
         asyncio.create_task(retention.loop(lambda: self.cfg, self.store))
+        asyncio.create_task(self.plates.cleanup_loop())
         asyncio.create_task(self.sinfo.run(lambda: [s for c in self.cfg.cameras
                                                     for s in ([c.id, c.live_stream] if c.sub_url else [c.id])]))
 
@@ -266,6 +271,7 @@ class App:
             "max_disk_percent": self.cfg.max_disk_percent,
             "events": self.events.status(),
             "camera_ai": self.onvif.status(),
+            "plates": self.plates.recent[:20],
             "live": self.live.status(),
         })
 

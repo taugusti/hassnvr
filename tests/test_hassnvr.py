@@ -256,3 +256,8 @@ def test_onvif_camera_ai():
         return seen
 
     assert asyncio.run(main()) == [("indkorsel", True), ("indkorsel", False)]
+
+
+def test_plates_foreign():
+    import plates
+    assert plates.foreign(["ab 12 345", "CD-67890", "AB12345", "X1"], ["CD67890", ""]) == ["AB12345"]

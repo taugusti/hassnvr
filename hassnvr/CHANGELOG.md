@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.13.0
+- Number-plate log in the NVR (replaces the HA automation "Nummerplader: log fremmede biler i indkørslen"): per camera "Læs nummerplader (Claude)". When an event starts, three pictures (≈ +1, +3, +6 s) go to HA's AI Task; plates that are not in `input_text.egne_nummerplader` are added to `todo.nummerplader`. At most one check per camera per 20 s. Pictures in /media/nummerplader, kept 30 days. Options: plate_ai_task, plate_todo, plate_own_entity.
+
 ## 0.12.0
 - Camera AI read directly from the cameras over ONVIF (PullPoint subscription with renew), replacing the separate ONVIF AI Bridge app. Per camera: "Kameraets egen AI (person/køretøj) giver hændelser" (on by default for Milesight). While any AI rule reports motion the camera has a "kamera-AI" event. Status on the camera card. Bridge events are ignored for cameras that use their own AI.
 

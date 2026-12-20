@@ -71,6 +71,7 @@ class Camera:
     events: list[EventSource] = field(default_factory=list)
     bridge_camera: str = ""
     camera_ai: bool = False     # read the camera's own person/vehicle AI over ONVIF
+    plates: bool = False        # read number plates with HA's AI Task when an event starts
     onvif_port: int = 80
 
     @property
@@ -88,6 +89,9 @@ class Settings:
     post_event_seconds: int
     log_level: str
     cameras: list[Camera]
+    plate_ai_task: str = "ai_task.claude_ai_task"
+    plate_todo: str = "todo.nummerplader"
+    plate_own_entity: str = "input_text.egne_nummerplader"
 
 
 def load(path: str) -> Settings:
@@ -147,6 +151,7 @@ def from_dict(raw: dict) -> Settings:
             events=parse_events(c.get("events")),
             bridge_camera=(c.get("bridge_camera") or "").strip(),
             camera_ai=bool(c["camera_ai"]) if c.get("camera_ai") is not None else (c.get("type") or "").lower() == "milesight",
+            plates=bool(c.get("plates", False)),
             onvif_port=int(c.get("onvif_port") or (8000 if (c.get("type") or "").lower() == "reolink" else 80)),
         ))
     return Settings(
@@ -157,5 +162,8 @@ def from_dict(raw: dict) -> Settings:
         pre_event_seconds=int(raw.get("pre_event_seconds", 10)),
         post_event_seconds=int(raw.get("post_event_seconds", 20)),
         log_level=raw.get("log_level", "info"),
+        plate_ai_task=raw.get("plate_ai_task") or "ai_task.claude_ai_task",
+        plate_todo=raw.get("plate_todo") or "todo.nummerplader",
+        plate_own_entity=raw.get("plate_own_entity") or "input_text.egne_nummerplader",
         cameras=cams,
     )

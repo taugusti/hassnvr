@@ -11,7 +11,7 @@ import camcheck
 from settings import camera_urls, slugify, with_credentials
 
 FIELDS = ("name", "host", "type", "rtsp_port", "url", "sub_url", "username", "password",
-          "record", "audio", "events", "bridge_camera", "enabled", "camera_ai", "onvif_port")
+          "record", "audio", "events", "bridge_camera", "enabled", "camera_ai", "onvif_port", "plates")
 
 
 class CameraStore:
@@ -105,7 +105,7 @@ def clean(c: dict) -> dict:
     for k in ("rtsp_port", "onvif_port"):
         if k in out:
             out[k] = int(out[k])
-    for k in ("audio", "enabled", "camera_ai"):
+    for k in ("audio", "enabled", "camera_ai", "plates"):
         if k in out:
             out[k] = bool(out[k])
     return {k: v for k, v in out.items() if v not in (None, "")}
