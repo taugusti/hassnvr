@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.0
+- PC: an enlarged camera gets much more room – menu hidden, back button and name on the picture, legend hidden (video ~650 → ~790 px high in a 900 px window).
+- Full screen (⛶ or F): picture fills the screen, controls and timeline float at the bottom and hide after 3 s without mouse movement.
+- Timeline: labels on round times that follow the zoom (1, 5, 10, 15, 30 min, 1, 3, 6, 12 h, 1, 7, 14, 30 days); short date (20/12) in the same row, the playhead's date and time in the middle of that row; no separate top line. Zoom out to 45 days.
+
 ## 0.8.0
 - "Kameraer" and "Status" merged into one tab, **Indstillinger**: storage, HA events and "Mål nu" at the top; each camera card also shows recording state, stored segments/size, latest recording and errors. Old #status links open Indstillinger.
 

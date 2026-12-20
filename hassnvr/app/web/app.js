@@ -257,6 +257,21 @@ const Video = {
       else if (e.code === "ArrowRight") this.seek(this.cur() + (e.shiftKey ? 60 : 10));
       else if (e.code === "PageUp") this.jumpEvent(-1);
       else if (e.code === "PageDown") this.jumpEvent(1);
+      else if (e.code === "KeyF" && this.mode === "single") this.fullscreen();
+    });
+    // full screen for one camera: controls float on the picture and hide when the mouse rests
+    if (!document.fullscreenEnabled) $("#v-full").remove();
+    else $("#v-full").onclick = () => this.fullscreen();
+    let idleT = null;
+    const wake = () => {
+      document.body.classList.remove("fs-idle"); clearTimeout(idleT);
+      if (document.fullscreenElement) idleT = setTimeout(() => document.body.classList.add("fs-idle"), 3000);
+    };
+    $("#view-video").addEventListener("mousemove", wake);
+    $("#view-video").addEventListener("touchstart", wake, { passive: true });
+    document.addEventListener("fullscreenchange", () => {
+      document.body.classList.toggle("fs", !!document.fullscreenElement);
+      wake(); setTimeout(() => this.resize(), 100);
     });
     window.addEventListener("resize", () => this.resize());
     for (const [n, c] of [["Optaget", "var(--rec)"], ["Person", "var(--person)"], ["Køretøj", "var(--vehicle)"], ["Dyr", "var(--animal)"], ["Andet", "var(--other)"]])
@@ -667,8 +682,12 @@ const Video = {
       r.classList.toggle("current", !this.live && !!ev && t >= ev.start - 5 && t <= (ev.end || ev.start) + 5);
     }
   },
+  fullscreen() {
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+    else $("#view-video").requestFullscreen().catch(() => {});
+  },
   setSpan(span) {
-    this.span = Math.max(120, Math.min(3 * 86400, span));
+    this.span = Math.max(120, Math.min(45 * 86400, span));
     this.ensureData(); this.draw();
   },
   resize() {
@@ -685,7 +704,7 @@ const Video = {
     const ctx = cv.getContext("2d"), W = cv.clientWidth, H = cv.clientHeight, r = devicePixelRatio;
     ctx.setTransform(r, 0, 0, r, 0, 0); ctx.clearRect(0, 0, W, H);
     const c = this.cur(), span = this.span, a = c - span / 2, b = c + span / 2, X = (t) => ((t - a) / span) * W;
-    const barTop = 19, barH = Math.max(14, H - 36), labelY = H - 4, n = now();
+    const barTop = 5, barH = Math.max(14, H - 22), labelY = H - 3, n = now();
     ctx.font = "11px system-ui";
     // future (nothing recorded yet)
     if (n < b) { ctx.fillStyle = "rgba(255,255,255,.04)"; ctx.fillRect(X(n), barTop, W - X(n), barH); }
@@ -698,42 +717,69 @@ const Video = {
       ctx.fillStyle = cssVar(labelColor(ev.label));
       ctx.fillRect(X(ev.start), barTop + 3, Math.max(3, X(e) - X(ev.start)), barH - 6);
     }
-    // ticks + labels; the 12:00 tick shows the date instead of the time
-    const steps = [60, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200];
-    const step = steps.find((st) => (st / span) * W >= 8) || 43200;
-    const labelEvery = [1, 2, 3, 4, 6, 12, 24, 48].find((k) => (k * step / span) * W >= 52) || 48;
-    ctx.strokeStyle = cssVar("var(--line)"); ctx.textAlign = "center";
-    const tzOff = (t) => new Date(t * 1000).getTimezoneOffset() * 60;
-    for (let t = Math.ceil((a - tzOff(a)) / step) * step + tzOff(a); t <= b; t += step) {
-      const x = Math.round(X(t)) + 0.5, d = new Date(t * 1000);
-      const secOfDay = d.getHours() * 3600 + d.getMinutes() * 60;
-      const noon = secOfDay === 43200;
-      ctx.beginPath(); ctx.moveTo(x, barTop + barH); ctx.lineTo(x, barTop + barH + (noon ? 6 : 3)); ctx.stroke();
-      if (noon) {
-        ctx.fillStyle = "#cbd5e1"; ctx.font = "bold 11px system-ui";
-        ctx.fillText(d.toLocaleDateString("da-DK", { weekday: "short", day: "numeric", month: "numeric" }), x, labelY);
-        ctx.font = "11px system-ui";
-      } else if (Math.round(secOfDay / step) % labelEvery === 0) {
-        // keep clear of a nearby date label
-        const nextNoon = new Date(t * 1000); nextNoon.setHours(12, 0, 0, 0);
-        if (Math.abs(X(nextNoon.getTime() / 1000) - x) < 44) continue;
-        ctx.fillStyle = cssVar("var(--muted)");
-        ctx.fillText(`${pad(d.getHours())}:${pad(d.getMinutes())}`, x, labelY);
+    // ticks + labels on round local times; the step follows the zoom level
+    const STEPS = [60, 300, 600, 900, 1800, 3600, 10800, 21600, 43200, 86400, 7 * 86400, 14 * 86400, 30 * 86400];
+    const pxPer = (st) => (st / span) * W;
+    const labStep = STEPS.find((st) => pxPer(st) >= (st >= 86400 ? 46 : 58)) || STEPS[STEPS.length - 1];
+    const minStep = [...STEPS].reverse().find((st) => st < labStep && labStep % st === 0 && pxPer(st) >= 8) || labStep;
+    const ticks = (st) => {           // local-time aligned tick times in [a, b]
+      const out = [];
+      if (st < 86400) {
+        const d = new Date(a * 1000); d.setHours(0, 0, 0, 0);
+        for (let t = d.getTime() / 1000; t <= b; ) {      // walk local days so DST is handled
+          const day = new Date(t * 1000), next = new Date(day); next.setDate(next.getDate() + 1);
+          for (let s = 0; t + s < next.getTime() / 1000; s += st) if (t + s >= a && t + s <= b) out.push(t + s);
+          t = next.getTime() / 1000;
+        }
+      } else {
+        const d = new Date(a * 1000); d.setHours(0, 0, 0, 0);
+        const days = st / 86400;
+        for (;;) {
+          const t = d.getTime() / 1000; if (t > b) break;
+          const dayNo = Math.round((t - d.getTimezoneOffset() * -60) / 86400);
+          if (t >= a && dayNo % days === 0) out.push(t);
+          d.setDate(d.getDate() + 1);
+        }
       }
+      return out;
+    };
+    const shortDate = (t) => { const d = new Date(t * 1000); return `${d.getDate()}/${d.getMonth() + 1}`; };
+    ctx.strokeStyle = cssVar("var(--line)");
+    for (const t of ticks(minStep)) {
+      const x = Math.round(X(t)) + 0.5;
+      ctx.beginPath(); ctx.moveTo(x, barTop + barH); ctx.lineTo(x, barTop + barH + 3); ctx.stroke();
+    }
+    // the playhead time sits in the label row (date + time), so tick labels keep clear of it
+    const px = Math.round(W / 2);
+    const headText = `${shortDate(c)}  ${fmtTime(c)}` + (this.hover != null && !this.dragging ? `   → ${fmtTime(this.hover)}` : "");
+    ctx.font = "bold 12px system-ui";
+    const headW = ctx.measureText(headText).width + 16;
+    ctx.font = "11px system-ui"; ctx.textAlign = "center";
+    let firstLabel = true;
+    for (const t of ticks(labStep)) {
+      const x = Math.round(X(t)) + 0.5, d = new Date(t * 1000);
+      const midnight = d.getHours() === 0 && d.getMinutes() === 0;
+      let text = labStep >= 86400 ? shortDate(t) : midnight ? shortDate(t) : `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      if (firstLabel && labStep < 86400 && !midnight) text = `${shortDate(t)} ${text}`;   // date always visible
+      const w = ctx.measureText(text).width;
+      if (Math.abs(x - px) < headW / 2 + w / 2 + 4 || x - w / 2 < 0 || x + w / 2 > W) continue;
+      firstLabel = false;
+      ctx.beginPath(); ctx.moveTo(x, barTop + barH); ctx.lineTo(x, barTop + barH + 6); ctx.stroke();
+      ctx.fillStyle = midnight || labStep >= 86400 ? "#cbd5e1" : cssVar("var(--muted)");
+      ctx.fillText(text, x, labelY);
     }
     // hover
     if (this.hover != null && !this.dragging) {
       const hx = X(this.hover);
       ctx.fillStyle = "#ffffff66"; ctx.fillRect(hx, barTop, 1, barH);
     }
-    // playhead in the middle (red when live) with date + time above it
-    const px = Math.round(W / 2);
-    ctx.fillStyle = this.live ? "#ef4444" : cssVar("var(--accent)");
+    // playhead in the middle (red when live); its date + time in the label row
+    const headCol = this.live ? "#ef4444" : cssVar("var(--accent)");
+    ctx.fillStyle = headCol;
     ctx.fillRect(px - 1, barTop - 2, 2, barH + 4);
     ctx.beginPath(); ctx.moveTo(px - 5, barTop - 4); ctx.lineTo(px + 5, barTop - 4); ctx.lineTo(px, barTop + 2); ctx.fill();
-    const label = (this.live ? "● LIVE  " : "") + `${fmtDate(c)}  ${fmtTime(c)}` +
-      (this.hover != null && !this.dragging ? `     → ${fmtTime(this.hover)}` : "");
-    ctx.font = "bold 12px system-ui"; ctx.fillText(label, px, 12);
+    ctx.font = "bold 12px system-ui"; ctx.fillStyle = this.live ? "#fca5a5" : "#e2e8f0";
+    ctx.fillText(headText, px, labelY);
     ctx.textAlign = "start";
   },
 };
