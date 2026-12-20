@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.14.3
+- Enlarged playback measures the pictures the browser actually shows. If a browser that claims H.265 support shows fewer than 4 pictures per second (or stalls) for 3 s, the camera switches to the NVR's H.264 version for the rest of the visit (also live).
+
 ## 0.14.2
 - Diagnostics: `api/diag/motion?path=` counts how many frames of a recording actually differ.
 

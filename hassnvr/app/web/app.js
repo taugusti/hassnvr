@@ -346,7 +346,8 @@ const Video = {
     const cam = CAMERAS.find((c) => c.id === id);
     const codec = cam && cam.check && cam.check.codec;
     this.mode = "single"; this.cam = id; this.sel = id;
-    this.transcode = codec === "hevc" && !HEVC_OK;        // the NVR re-encodes this one camera to H.264
+    // the NVR re-encodes this one camera to H.264 when the browser can't play H.265 – or plays it too slowly
+    this.transcode = codec === "hevc" && (!HEVC_OK || (this.slowDecode && this.slowDecode.has(id)));
     this.frameMode = false;                                   // always try real video first
     this.loading = true;
     const fr = $("#v-frame");
@@ -590,8 +591,33 @@ const Video = {
       if (skip > 0.05) v.currentTime = skip;
       v.playbackRate = this.rate; this.loading = false; $("#v-frame").classList.add("hidden");
       if (play) v.play().catch(() => {});
+      this.watchDecode(v, gen);
     };
     v.addEventListener("loadeddata", onData);
+  },
+  /* Some browsers say they can play H.265 but decode a large camera picture far too slowly (a picture every
+     second or two). Measure the pictures actually shown; if far below the camera's rate, switch this camera
+     to the NVR's H.264 version for the rest of the visit. */
+  watchDecode(v, gen) {
+    if (this.transcode || !v.getVideoPlaybackQuality) return;
+    let lastFrames = v.getVideoPlaybackQuality().totalVideoFrames, lastT = v.currentTime, slowFor = 0, stuckFor = 0;
+    const iv = setInterval(() => {
+      if (gen !== this.gen || this.mode !== "single" || this.live) { clearInterval(iv); return; }
+      if (v.paused || hidden()) { lastFrames = v.getVideoPlaybackQuality().totalVideoFrames; lastT = v.currentTime; return; }
+      const f = v.getVideoPlaybackQuality().totalVideoFrames, dt = v.currentTime - lastT;
+      const fps = f - lastFrames;
+      lastFrames = f; lastT = v.currentTime;
+      stuckFor = dt < 0.2 ? stuckFor + 1 : 0;           // time not moving although playing
+      slowFor = fps < 4 * Math.min(1, this.rate || 1) ? slowFor + 1 : 0;   // fewer than 4 pictures per second shown
+      if (slowFor >= 3 || stuckFor >= 6) {
+        clearInterval(iv);
+        (this.slowDecode = this.slowDecode || new Set()).add(this.cam);
+        this.transcode = true;
+        const at = this.cur();
+        $("#v-badge").title = "browseren afspillede H.265 for langsomt – skiftet til H.264";
+        this.loadSeg(this.segAt(at) || this.seg, Math.max(0, at - (this.segAt(at) || this.seg).start), true);
+      }
+    }, 1000);
   },
   /* a recording that won't play: if the file is gone (minute without event, deleted), skip to the next
      recording; only a real decoding problem falls back to pictures */
