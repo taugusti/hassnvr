@@ -191,7 +191,13 @@ body.mode-wall .vbar { display: none; }
   body.mode-single .vbar strong { background: rgba(0,0,0,.5); padding: 3px 8px; border-radius: 4px; }
   body.mode-single .v-layout { display: block; }
   body.mode-single .pb-events, body.mode-single .legend { display: none; }
-  body.mode-single .single { height: calc(100vh - 118px); aspect-ratio: auto; border-radius: 4px; }
+  /* picture takes what is left of the visible height; controls + timeline always on screen */
+  body.mode-single #view-video { height: calc(var(--app-h, 100vh) - 8px); display: flex; flex-direction: column; }
+  body.mode-single .v-layout, body.mode-single .v-main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+  body.mode-single .stage { flex: 1; min-height: 0; }
+  body.mode-single .single { height: 100% !important; min-height: 0; aspect-ratio: auto; border-radius: 4px; }
+  body.mode-single .v-dock { position: static; flex: none; }
+  body.mode-single .controls { flex-wrap: nowrap; overflow-x: auto; }
   body.mode-single .v-badge { left: auto; right: 10px; }
   body.mode-single .controls { margin: 4px 0; }
   body.mode-single .controls button, body.mode-single .controls select { min-height: 34px; padding: 4px 8px; }
@@ -271,3 +277,10 @@ body.rot .v-name { left: auto; right: 10px; }   /* turned page: keeps the label 
 /* simple mode: the wall is live only – no timeline, buttons or legend; tiles open on one click */
 body.simple.mode-wall .v-dock, body.simple.mode-wall .legend, body.simple .tile .maxbtn { display: none; }
 body.simple .tile { cursor: pointer; }
+/* phones: fewer buttons so the row fits one line (simple mode keeps only the basics) */
+.controls button { white-space: nowrap; }
+body.simple #v-prevev, body.simple #v-nextev, body.simple #v-speed, body.simple #v-download { display: none; }
+@media (max-width: 480px) {
+  #v-download, #v-mute { display: none !important; }
+  .controls button, .controls select { padding: 6px 6px; }
+}

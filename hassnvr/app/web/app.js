@@ -59,6 +59,8 @@ function show(view) {
 }
 document.querySelectorAll("nav button").forEach((b) => b.addEventListener("click", () => show(b.dataset.view)));
 setInterval(() => { $("#clock").textContent = new Date().toLocaleString("da-DK"); }, 1000);
+const setAppH = () => document.documentElement.style.setProperty("--app-h", innerHeight + "px");
+setAppH(); addEventListener("resize", setAppH);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const now = () => Date.now() / 1000;
 
@@ -709,7 +711,7 @@ const Video = {
   /* phones held upright with an enlarged camera: where the app can't turn the screen (e.g. the HA app),
      the page turns itself 90° so the picture is shown in landscape */
   updateRot() {
-    const on = this.active && this.mode === "single" && matchMedia("(pointer: coarse)").matches && innerHeight > innerWidth;
+    const on = !SIMPLE && this.active && this.mode === "single" && matchMedia("(pointer: coarse)").matches && innerHeight > innerWidth;
     if (on !== document.body.classList.contains("rot")) {
       document.body.classList.toggle("rot", on);
       setTimeout(() => this.resize(), 50);
@@ -724,7 +726,7 @@ const Video = {
     $("#view-video").requestFullscreen()
       .then(() => {
         // phones: turn to landscape (works where the browser allows it in full screen, e.g. Android Chrome)
-        if (matchMedia("(pointer: coarse)").matches && screen.orientation && screen.orientation.lock)
+        if (!SIMPLE && matchMedia("(pointer: coarse)").matches && screen.orientation && screen.orientation.lock)
           screen.orientation.lock("landscape").catch(() => {});
       })
       .catch(() => { this._fsFromWall = false; });   // e.g. not allowed in an app: normal enlarged view

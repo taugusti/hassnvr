@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.2
+- Simple mode: no automatic landscape (neither page turning nor screen lock) – the phone stays in portrait unless turned by hand.
+- Phone landscape: the picture uses what is left of the actually visible height, so buttons and timeline are always on screen.
+- Back button is just "←" (it returns to the wall or the events page, wherever the camera was opened from).
+- Phones: fewer buttons so the row fits; simple mode shows only ←, −10s, ▶, +10s, Live and ⛶.
+
 ## 0.10.1
 - The view mode (Enkel / Avanceret) is now stored per Home Assistant user in the add-on, so it follows the user to all their devices (Indstillinger → "Visning for mig"). API: GET/POST `api/ui-mode` (on the add-on port a `user_id` may be given).
 
