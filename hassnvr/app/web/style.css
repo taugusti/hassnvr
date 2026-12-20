@@ -207,3 +207,5 @@ body.mode-wall .vbar { display: none; }
   /* buttons + timeline always visible at the bottom while scrolling the wall */
   .v-dock { position: sticky; bottom: 0; z-index: 4; background: var(--bg); padding-bottom: env(safe-area-inset-bottom, 0); }
 }
+
+.v-layout { grid-template-columns: 1fr !important; }

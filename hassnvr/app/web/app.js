@@ -421,7 +421,7 @@ const Video = {
   updateTitle() {
     const name = this.mode === "single" ? camName(this.cam) : this.sel ? camName(this.sel) : null;
     $("#v-title").textContent = this.mode === "single" ? camName(this.cam) : "";
-    $("#v-evtitle").textContent = name ? `Hændelser – ${name}` : "Hændelser – alle kameraer";
+    if ($("#v-evtitle")) $("#v-evtitle").textContent = name ? `Hændelser – ${name}` : "Hændelser – alle kameraer";
   },
 
   /* ---- single camera ---- */
@@ -582,10 +582,17 @@ const Video = {
     else this.setPlaying(!this.playing);
   },
   setPlaying(p) { this.playing = p; $("#v-play").textContent = p ? "⏸" : "▶"; this.updateBadges(); },
-  jumpEvent(dir) {
+  async jumpEvent(dir) {
     const t = this.cur();
-    const evs = this.events;
-    const target = dir > 0 ? evs.find((e) => e.start > t + 4) : [...evs].reverse().find((e) => e.start < t - 4);
+    let target = dir > 0 ? this.events.find((e) => e.start > t + 4) : [...this.events].reverse().find((e) => e.start < t - 4);
+    if (!target) {
+      // nothing in the loaded window: ask the server for the nearest event further away
+      const cam = this.mode === "single" ? this.cam : this.sel;
+      const q = dir > 0 ? { start: t + 4, end: now(), limit: 2000 } : { start: t - 60 * 86400, end: t - 4, limit: 1 };
+      if (cam) q.camera = cam;
+      const evs = (await api("api/events", q).catch(() => [])).filter((e) => dir > 0 ? e.start > t + 4 : e.start < t - 4);
+      target = dir > 0 ? evs[evs.length - 1] : evs[0];      // the API lists newest first
+    }
     if (target) this.seek(target.start - 3, true);
   },
   updateBadges() {
@@ -623,7 +630,9 @@ const Video = {
     this.renderEvents(); this.draw();
   },
   renderEvents() {
-    const list = $("#v-evlist"); list.innerHTML = "";
+    const list = $("#v-evlist");
+    if (!list) { this.updateTitle(); return; }          // the event list now lives only on the Events page
+    list.innerHTML = "";
     $("#v-evcount").textContent = `(${this.events.length})`;
     let lastDay = null;
     for (const ev of [...this.events].reverse()) {
@@ -641,6 +650,7 @@ const Video = {
   },
   highlight() {
     const t = this.cur();
+    if (!$("#v-evlist")) return;
     for (const r of $("#v-evlist").querySelectorAll(".evrow")) {
       const ev = this.events.find((e) => e.start == r.dataset.start);
       r.classList.toggle("current", !this.live && !!ev && t >= ev.start - 5 && t <= (ev.end || ev.start) + 5);

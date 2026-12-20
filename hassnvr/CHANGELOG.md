@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.6.1
+- The event list is removed from the Video page (it lives only on the Events page); the video uses the full width. Events are still shown on the timeline.
+- ⏮ / ⏭ find the nearest event even when it is far outside the loaded window (asks the server; before, only ±12 h around the playhead).
+
 ## 0.6.0 – UI cleanup
 - Timeline: the playhead ("now playing") stays in the middle and everything moves under it; zoom (wheel, touchpad, pinch) is around the playhead; drag to move in time, click/tap to jump. In live the playhead is "live" (red). Date + time are shown above the playhead.
 - Recorded periods and events share one row (grey before/after an event). The date is written at every 12:00 instead of a separate date picker; the data window follows the playhead across days.
