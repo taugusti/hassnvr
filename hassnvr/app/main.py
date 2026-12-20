@@ -169,6 +169,8 @@ class App:
             web.get("/api/live/{stream}.mjpeg", self.live_mjpeg),
             web.get("/api/live/{stream}.jpg", self.live_jpg),
             web.get("/api/h264", self.h264),
+            web.get("/api/keyframe", self.keyframe),
+            web.get("/api/clip", self.clip),
             web.post("/api/streaminfo", self.streaminfo_run),
             web.get("/api/ui-mode", self.ui_mode_get),
             web.post("/api/ui-mode", self.ui_mode_set),
@@ -461,6 +463,58 @@ class App:
             return web.Response(status=504, text=prod.error or "no picture yet")
         return web.Response(body=frame, content_type="image/jpeg",
                             headers={"Cache-Control": "no-store", "X-Frame-Time": f"{at:.2f}"})
+
+    def _rec_path(self, rel: str) -> str:
+        root = os.path.realpath(self.cfg.storage_path)
+        full = os.path.realpath(os.path.join(root, rel))
+        if not full.startswith(root + os.sep) or not os.path.isfile(full):
+            raise web.HTTPNotFound()
+        return full
+
+    async def keyframe(self, req: web.Request) -> web.Response:
+        """Time (s, from the segment's start) of the last key frame at or before t – where a clip can start."""
+        full = self._rec_path(req.query.get("path", ""))
+        t = max(0.0, float(req.query.get("t", 0)))
+        proc = await asyncio.create_subprocess_exec(
+            "ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries", "packet=pts_time,flags",
+            "-read_intervals", f"{max(0.0, t - 6):.2f}%{t + 0.05:.2f}", "-of", "csv=p=0", full,
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+        out, _ = await proc.communicate()
+        kf = 0.0
+        for ln in out.decode(errors="replace").splitlines():
+            p = ln.split(",")
+            try:
+                pt = float(p[0])
+            except (ValueError, IndexError):
+                continue
+            if len(p) > 1 and "K" in p[1] and pt <= t + 0.01:
+                kf = max(kf, pt)
+        return web.json_response({"t": round(kf, 3)})
+
+    async def clip(self, req: web.Request) -> web.StreamResponse:
+        """A recorded segment from key frame ss on, copied (no re-encoding) as one sequential fragmented MP4.
+        Plays at once in the browser instead of the browser hunting through the whole file to seek."""
+        full = self._rec_path(req.query.get("path", ""))
+        ss = max(0.0, float(req.query.get("ss", 0)))
+        resp = web.StreamResponse(headers={"Content-Type": "video/mp4", "Cache-Control": "no-store"})
+        proc = await asyncio.create_subprocess_exec(
+            "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-ss", f"{ss:.3f}", "-i", full,
+            "-an", "-c:v", "copy", "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1",
+            stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
+        try:
+            await resp.prepare(req)
+            assert proc.stdout
+            while True:
+                chunk = await proc.stdout.read(256 * 1024)
+                if not chunk:
+                    break
+                await resp.write(chunk)
+        except (ConnectionResetError, asyncio.CancelledError):
+            pass
+        finally:
+            if proc.returncode is None:
+                proc.kill()
+        return resp
 
     async def h264(self, req: web.Request) -> web.StreamResponse:
         """A recorded segment re-encoded to H.264 (1280 px) on the fly, from offset ss, as fragmented MP4."""

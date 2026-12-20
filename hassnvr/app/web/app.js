@@ -548,33 +548,50 @@ const Video = {
   /* ---- recordings in single mode (real video) ---- */
   segAt(t) { return this.segs.find((s) => s.start <= t && t < s.end) || null; },
   segAfter(t) { return this.segs.find((s) => s.start >= t - 0.5) || null; },
-  loadSeg(s, offset, play) {
+  /* Recordings are fragmented MP4 without an index; seeking in them makes the browser hunt through the file
+     (slow start, stalls). So they are streamed from the server starting at a key frame ("clip", copied, no
+     re-encoding), and the few seconds up to the wanted time are skipped in the browser. */
+  async loadSeg(s, offset, play) {
     $("#v-msg").classList.add("hidden");
     const v = this.vids[this.idx], o = this.vids[1 - this.idx];
-    const segSrc = (seg, ss) => this.transcode
-      ? `api/h264?path=${encodeURIComponent(seg.path)}&ss=${ss.toFixed(2)}`
-      : "rec/" + seg.path;
-    if (this.preloaded && this.preloaded.seg === s && (!this.transcode || offset < 1)) {
-      if (!this.transcode) o.currentTime = offset;
+    if (this.preloaded && this.preloaded.seg === s && offset < 1) {
       this.segBase = 0;
       o.playbackRate = this.rate;
       o.classList.remove("hidden"); v.classList.add("hidden"); v.pause();
       this.idx = 1 - this.idx; this.preloaded = null;
       if (play) o.play().catch(() => {});
-    } else {
-      this.preloaded = null;
-      v.classList.remove("hidden");
-      this.segBase = this.transcode ? offset : 0;
-      v.src = segSrc(s, offset); v.playbackRate = this.rate;
-      const gen = this.gen;
-      const onData = () => { v.removeEventListener("loadeddata", onData); clearTimeout(guard); clearTimeout(slow); if (!this.transcode) v.currentTime = Math.max(0, offset); v.playbackRate = this.rate; this.loading = false; $("#v-frame").classList.add("hidden"); if (play) v.play().catch(() => {}); };
-      v.addEventListener("loadeddata", onData);
-      const slow = setTimeout(() => { if (gen === this.gen && !v.videoWidth) { $("#v-msg").textContent = "Henter video …"; $("#v-msg").classList.remove("hidden"); } }, 1500);
-      const guard = setTimeout(() => { if (gen === this.gen && !v.videoWidth && !this.frameMode) this.useFrames("videoen kom ikke inden 25 s"); }, 25000);
-      v.addEventListener("loadeddata", () => { clearTimeout(slow); $("#v-msg").classList.add("hidden"); }, { once: true });
+      this.seg = s; this.t = s.start;
+      this.draw(); this.updateTime(); this.highlight();
+      return;
     }
+    this.preloaded = null;
+    const gen = ++this.gen;
     this.seg = s; this.t = s.start + offset;
+    this.loading = true;
     this.draw(); this.updateTime(); this.highlight();
+    let base = 0;
+    if (this.transcode) base = offset;
+    else if (offset > 0.5) {
+      try { base = (await api("api/keyframe", { path: s.path, t: offset.toFixed(2) })).t || 0; } catch (e) { base = 0; }
+    }
+    if (gen !== this.gen) return;
+    this.segBase = base;
+    v.classList.remove("hidden");
+    v.src = this.transcode ? `api/h264?path=${encodeURIComponent(s.path)}&ss=${base.toFixed(2)}`
+                           : `api/clip?path=${encodeURIComponent(s.path)}&ss=${base.toFixed(3)}`;
+    v.playbackRate = this.rate;
+    const slow = setTimeout(() => { if (gen === this.gen && !v.videoWidth) { $("#v-msg").textContent = "Henter video …"; $("#v-msg").classList.remove("hidden"); } }, 1500);
+    const guard = setTimeout(() => { if (gen === this.gen && !v.videoWidth && !this.frameMode) this.useFrames("videoen kom ikke inden 25 s"); }, 25000);
+    const onData = () => {
+      v.removeEventListener("loadeddata", onData); clearTimeout(guard); clearTimeout(slow);
+      if (gen !== this.gen) return;
+      $("#v-msg").classList.add("hidden");
+      const skip = this.transcode ? 0 : Math.max(0, offset - base);
+      if (skip > 0.05) v.currentTime = skip;
+      v.playbackRate = this.rate; this.loading = false; $("#v-frame").classList.add("hidden");
+      if (play) v.play().catch(() => {});
+    };
+    v.addEventListener("loadeddata", onData);
   },
   /* a recording that won't play: if the file is gone (minute without event, deleted), skip to the next
      recording; only a real decoding problem falls back to pictures */
@@ -596,12 +613,12 @@ const Video = {
     if (!this.seg || this.live || this.frameMode) return;
     this.t = this.seg.start + (this.segBase || 0) + v.currentTime;
     this.updateTime(); this.draw(); this.highlight();
-    const len = this.transcode ? (this.seg.end - this.seg.start - (this.segBase || 0)) : (v.duration || 0);
+    const len = this.seg.end - this.seg.start - (this.segBase || 0);     // streamed clips have no known duration
     if (len - v.currentTime < 8 && !this.preloaded) {
       const n = this.segAfter(this.seg.end - 1);
       if (n && n !== this.seg) {
         const o = this.vids[1 - this.idx];
-        o.src = this.transcode ? `api/h264?path=${encodeURIComponent(n.path)}&ss=0.00` : "rec/" + n.path;
+        o.src = this.transcode ? `api/h264?path=${encodeURIComponent(n.path)}&ss=0.00` : `api/clip?path=${encodeURIComponent(n.path)}&ss=0`;
         o.preload = "auto"; o.load(); this.preloaded = { seg: n };
       }
     }

@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.14.1
+- Enlarged playback streams the recording from the server starting at a key frame (`api/clip`, copied – no re-encoding) instead of letting the browser seek inside the index-less recording file, which made it hunt through the file, start slowly and stall (≈1 picture per 2 s). New `api/keyframe` finds the start point.
+
 ## 0.14.0
 - Fix: enlarged playback fell back to still pictures (one per key frame ≈ every 2 s) for the rest of the browser session after a single failure – typically a minute that was recorded but then deleted because it had no event (file gone → error). Now:
   - minutes without an event (on "record on events" cameras) are never shown on the timeline or played;
