@@ -146,7 +146,7 @@ async function loadFrame(img, url) {
 /* ---------------- video: wall + single camera, live + recordings ---------------- */
 const Video = {
   mode: "wall", cam: null, sel: null, live: true, t: now(), playing: false, rate: 1,
-  span: 6 * 3600, loaded: [0, 0], cover: [], segs: [], events: [],
+  span: 12 * 3600, loaded: [0, 0], cover: [], segs: [], events: [],
   gen: 0, active: false, frameMode: false, loading: false, seg: null, preloaded: null, vids: null, idx: 0, clock: null,
 
   init() {
@@ -265,8 +265,10 @@ const Video = {
     let idleT = null;
     const wake = () => {
       document.body.classList.remove("fs-idle"); clearTimeout(idleT);
-      if (document.fullscreenElement) idleT = setTimeout(() => document.body.classList.add("fs-idle"), 3000);
+      if (document.fullscreenElement && document.body.classList.contains("fs-over"))
+        idleT = setTimeout(() => document.body.classList.add("fs-idle"), 3000);
     };
+    this._wake = wake;
     $("#view-video").addEventListener("mousemove", wake);
     $("#view-video").addEventListener("touchstart", wake, { passive: true });
     document.addEventListener("fullscreenchange", () => {
@@ -274,7 +276,7 @@ const Video = {
       if (!document.fullscreenElement && screen.orientation && screen.orientation.unlock) { try { screen.orientation.unlock(); } catch (e) {} }
       // leaving full screen (Esc) after opening from the wall goes straight back to the wall
       if (!document.fullscreenElement && this._fsFromWall && this.mode === "single") { this._fsFromWall = false; this.back(); }
-      wake(); setTimeout(() => this.resize(), 100);
+      this.fitDock(); wake(); setTimeout(() => this.resize(), 100);
     });
     window.addEventListener("resize", () => { this.resize(); this.updateRot(); });
     for (const [n, c] of [["Optaget", "var(--rec)"], ["Person", "var(--person)"], ["Køretøj", "var(--vehicle)"], ["Dyr", "var(--animal)"], ["Andet", "var(--other)"]])
@@ -339,7 +341,6 @@ const Video = {
   },
   async openAt(camId, t) {
     show("video");
-    this.span = 3600;
     this.openCam(camId, t);
     this.setPlaying(true);
   },
@@ -693,9 +694,11 @@ const Video = {
      the page turns itself 90° so the picture is shown in landscape */
   updateRot() {
     const on = this.active && this.mode === "single" && matchMedia("(pointer: coarse)").matches && innerHeight > innerWidth;
-    if (on === document.body.classList.contains("rot")) return;
-    document.body.classList.toggle("rot", on);
-    setTimeout(() => this.resize(), 50);
+    if (on !== document.body.classList.contains("rot")) {
+      document.body.classList.toggle("rot", on);
+      setTimeout(() => this.resize(), 50);
+    }
+    this.fitDock();
   },
   rotated() { return document.body.classList.contains("rot"); },
   /* opening a camera from the wall goes straight to full screen (must run inside the click) */
@@ -709,6 +712,22 @@ const Video = {
           screen.orientation.lock("landscape").catch(() => {});
       })
       .catch(() => { this._fsFromWall = false; });   // e.g. not allowed in an app: normal enlarged view
+  },
+  /* full screen: if the picture leaves room for the controls + timeline below it, they stay there;
+     only when the picture fills the whole screen do they float on it and hide after a while */
+  fitDock() {
+    const on = !!document.fullscreenElement && !this.rotated();
+    let over = false;
+    if (on) {
+      const k = (this.camera() || {}).check || {};
+      const v = this.vids && this.vids[this.idx];
+      const w = (v && v.videoWidth) || k.width || 16, hh = (v && v.videoHeight) || k.height || 9;
+      const picH = Math.min(innerHeight, innerWidth * hh / w);
+      over = innerHeight - picH < $(".v-dock").offsetHeight;
+    }
+    document.body.classList.toggle("fs-over", over);
+    if (!over) document.body.classList.remove("fs-idle");
+    if (this._wake) this._wake();
   },
   fullscreen() {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});

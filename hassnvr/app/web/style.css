@@ -229,16 +229,19 @@ body.mode-wall .vbar { display: none; }
   body.mode-single .single { height: calc(100vh - 112px); min-height: 240px; }
   body.mode-single .controls { margin: 6px 0; }
 }
-/* full screen (⛶ / F): picture fills the screen, controls float at the bottom */
-body.fs #view-video { background: #000; padding: 0; }
-body.fs main { padding: 0; }
-body.fs .single { height: 100vh !important; border-radius: 0; }
-body.fs .v-dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; padding: 4px 12px 8px;
+/* full screen (⛶ / F): picture fills the screen; controls + timeline below it when there is room,
+   otherwise floating on it (hidden after 3 s without movement) */
+body.fs:not(.rot) #view-video { background: #000; padding: 0 8px; box-sizing: border-box; height: 100vh; display: flex; flex-direction: column; }
+body.fs:not(.rot) main { padding: 0; }
+body.fs:not(.rot) .v-layout, body.fs:not(.rot) .v-main { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+body.fs:not(.rot) .stage { flex: 1; min-height: 0; }
+body.fs:not(.rot) .single { height: 100% !important; border-radius: 0; }
+body.fs.fs-over:not(.rot) .single { position: fixed; inset: 0; height: 100vh !important; }
+body.fs.fs-over:not(.rot) .v-dock { position: fixed; left: 0; right: 0; bottom: 0; z-index: 5; padding: 4px 12px 8px;
   background: linear-gradient(transparent, rgba(0,0,0,.75) 35%); transition: opacity .3s; }
-body.fs .vbar { position: fixed; top: 10px; left: 12px; z-index: 5; transition: opacity .3s; }
-body.fs #timeline { background: rgba(30,41,59,.6); }
-body.fs.fs-idle .v-dock, body.fs.fs-idle .vbar, body.fs.fs-idle .v-badge { opacity: 0; pointer-events: none; }
-body.fs.fs-idle #view-video { cursor: none; }
+body.fs.fs-over:not(.rot) #timeline { background: rgba(30,41,59,.6); }
+body.fs.fs-over.fs-idle .v-dock, body.fs.fs-over.fs-idle .vbar, body.fs.fs-over.fs-idle .v-badge { opacity: 0; pointer-events: none; }
+body.fs.fs-over.fs-idle #view-video { cursor: none; }
 
 /* phone held upright, enlarged camera, app can't turn the screen: the video page turns 90° itself */
 body.rot { overflow: hidden; }
@@ -256,3 +259,11 @@ body.rot .v-dock { position: static; }
 body.rot .controls { margin: 4px 0; flex-wrap: nowrap; justify-content: center; }
 body.rot .controls button, body.rot .controls select { min-height: 34px; padding: 4px 8px; }
 body.rot #timeline { height: 40px; }
+
+/* camera name: a small label on the picture, bottom left (clear of the phone's status bar); back is in the controls */
+.v-name { position: absolute; left: 10px; bottom: 10px; z-index: 3; pointer-events: none; background: rgba(0,0,0,.55);
+  padding: 2px 8px; border-radius: 4px; font-size: 14px; font-weight: 600; }
+.v-name:empty { display: none; }
+body.mode-single .v-badge { left: auto; right: 10px; }
+.back-btn { font-weight: 600; }
+body.rot .v-name { left: auto; right: 10px; }   /* turned page: keeps the label away from the phone's status bar */

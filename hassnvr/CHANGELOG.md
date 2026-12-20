@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.9.3
+- Full screen: controls and timeline stay visible below the picture whenever there is room; they only float on the picture (and hide after 3 s) when the picture fills the whole screen. Fixes the timeline/back button not reacting on phones (taps hit hidden controls).
+- Back button moved into the controls row ("← Væg"); the camera name is a small label on the picture, away from the phone's status bar.
+- Default timeline zoom 12 hours (also when a camera is enlarged).
+
 ## 0.9.2
 - Phones where the screen can't be turned by the page (e.g. the Home Assistant app on Android): an enlarged camera held upright is shown turned 90° in the landscape layout; timeline dragging follows the turned picture. Turning the phone yourself, or Chrome turning it, switches to the normal landscape layout.
 

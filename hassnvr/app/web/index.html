@@ -20,10 +20,6 @@
 <main>
   <!-- VIDEO (wall + single camera, live + recordings) -->
   <section id="view-video" class="view active">
-    <div class="vbar single-only">
-      <button id="v-back" title="Tilbage til videovæggen (Esc)">←</button>
-      <strong id="v-title"></strong>
-    </div>
     <div class="v-layout">
       <div class="v-main">
         <div id="stage" class="stage">
@@ -35,10 +31,12 @@
             <div id="v-live"></div>
             <div id="v-msg" class="v-msg hidden"></div>
             <div id="v-badge" class="v-badge"></div>
+            <div id="v-title" class="v-name"></div>
           </div>
         </div>
         <div class="v-dock">
         <div class="controls">
+          <button id="v-back" class="single-only back-btn" title="Tilbage til videovæggen (Esc)">← Væg</button>
           <button id="v-prevev" title="Forrige hændelse (PgUp)">⏮</button>
           <button id="v-rew" title="-10 s (←)">−10s</button>
           <button id="v-play" class="big" title="Afspil/pause (mellemrum)">▶</button>
