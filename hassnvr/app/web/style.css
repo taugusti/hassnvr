@@ -284,3 +284,7 @@ body.simple #v-prevev, body.simple #v-nextev, body.simple #v-speed, body.simple 
   #v-download, #v-mute { display: none !important; }
   .controls button, .controls select { padding: 6px 6px; }
 }
+/* flex layouts (full screen, phone landscape): never let content (canvas, button row) widen the page */
+body.mode-single #view-video, body.mode-single .v-layout, body.mode-single .v-main, body.mode-single .stage,
+body.mode-single .v-dock { min-width: 0; max-width: 100%; }
+#timeline { max-width: 100%; }

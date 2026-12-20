@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.4
+- Simple mode on phones: a camera opens enlarged without browser full screen (full screen in the HA app showed only part of the picture); the whole picture is shown at full width. ⛶ still works by hand.
+- Flex layouts can no longer be widened by the timeline canvas or the button row.
+
 ## 0.10.3
 - Timeline: times only (also 00:00 at midnight) – the date is under the playhead; as many round times as fit (labels from ~36 px apart). Only at 12-hour steps midnight shows the date, and day steps show dates.
 

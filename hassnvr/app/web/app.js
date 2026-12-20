@@ -722,6 +722,8 @@ const Video = {
   /* opening a camera from the wall goes straight to full screen (must run inside the click) */
   enterFull() {
     if (!document.fullscreenEnabled || document.fullscreenElement) return;
+    // simple mode on phones: no full screen – it can't be kept in portrait, and in the HA app it shows the picture cropped
+    if (SIMPLE && matchMedia("(pointer: coarse)").matches) return;
     this._fsFromWall = true;
     $("#view-video").requestFullscreen()
       .then(() => {
