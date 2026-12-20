@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.10.1
+- The view mode (Enkel / Avanceret) is now stored per Home Assistant user in the add-on, so it follows the user to all their devices (Indstillinger → "Visning for mig"). API: GET/POST `api/ui-mode` (on the add-on port a `user_id` may be given).
+
 ## 0.10.0
 - View mode per device (Indstillinger → "Visning på denne enhed"): **Enkel** or **Avanceret** (as before). Stored in the browser / app on that device only.
   - Enkel: the wall is always live with no timeline or buttons; one click on a camera opens it enlarged (full screen); controls and timeline in the enlarged view never hide; going back always returns to the live wall.

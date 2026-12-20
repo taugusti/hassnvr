@@ -41,10 +41,13 @@ const camName = (id) => (CAMERAS.find((c) => c.id === id) || {}).name || id;
 
 /* ---------------- navigation ---------------- */
 /* view mode for this device (browser / HA app): "simple" or "advanced" */
-const UI_MODE = (() => { try { return localStorage.getItem("nvr-mode") || "advanced"; } catch (e) { return "advanced"; } })();
-const SIMPLE = UI_MODE === "simple";
-document.body.classList.toggle("simple", SIMPLE);
-function setUiMode(m) { try { localStorage.setItem("nvr-mode", m); } catch (e) {} location.reload(); }
+/* view mode: stored per Home Assistant user in the add-on (follows the user to all devices) */
+let UI_MODE = "advanced", SIMPLE = false;
+function applyUiMode(m) { UI_MODE = m === "simple" ? "simple" : "advanced"; SIMPLE = UI_MODE === "simple"; document.body.classList.toggle("simple", SIMPLE); }
+async function setUiMode(m) {
+  await fetch("api/ui-mode", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ mode: m }) }).catch(() => {});
+  location.reload();
+}
 
 function show(view) {
   document.querySelectorAll("nav button").forEach((b) => b.classList.toggle("active", b.dataset.view === view));
@@ -1119,9 +1122,9 @@ const Status = {
         <br><span class="muted">${st.events.entities.length} entiteter${st.events.last_error ? ` – ${st.events.last_error}` : ""}</span></div>
       <div class="sys-item"><strong>Billedrate / nøglebilleder</strong> <button id="st-measure">Mål nu</button>
         <br><span id="st-mstate" class="muted">måles automatisk hver 6. time</span></div>
-      <div class="sys-item"><strong>Visning på denne enhed</strong>
+      <div class="sys-item"><strong>Visning for mig</strong>
         <select id="st-uimode"><option value="simple">Enkel</option><option value="advanced">Avanceret</option></select>
-        <br><span class="muted">Enkel: væggen viser altid live – klik på et kamera for stort billede. Gælder kun denne telefon/browser.</span></div>
+        <br><span class="muted">Enkel: væggen viser altid live – klik på et kamera for stort billede. Gælder for den bruger, der er logget ind i Home Assistant.</span></div>
       <div class="sys-item muted">hassnvr ${st.version}</div>`;
     $("#st-uimode").value = UI_MODE;
     $("#st-uimode").onchange = (e) => setUiMode(e.target.value);
@@ -1146,7 +1149,9 @@ const Status = {
 
 /* ---------------- boot ---------------- */
 (async function boot() {
-  CAMERAS = await api("api/cameras").catch(() => []);
+  const [cams, um] = await Promise.all([api("api/cameras").catch(() => []), api("api/ui-mode").catch(() => ({}))]);
+  CAMERAS = cams;
+  applyUiMode(um.mode);
   Video.init();
   Events.init();
   Cams.init();

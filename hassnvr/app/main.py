@@ -33,6 +33,7 @@ class App:
     def __init__(self, options: dict, data_dir: str):
         self.options = options
         self.cams = cameras_mod.CameraStore(os.path.join(data_dir, "cameras.json"))
+        self.ui_modes_file = os.path.join(data_dir, "uimodes.json")
         if not self.cams.exists():
             # first start of 0.3.0: take over cameras from the add-on configuration
             self.cams.replace_all(options.get("cameras") or [])
@@ -161,6 +162,8 @@ class App:
             web.get("/api/live/{stream}.jpg", self.live_jpg),
             web.get("/api/h264", self.h264),
             web.post("/api/streaminfo", self.streaminfo_run),
+            web.get("/api/ui-mode", self.ui_mode_get),
+            web.post("/api/ui-mode", self.ui_mode_set),
             web.get("/api/config/cameras", self.cfg_list),
             web.post("/api/config/cameras", self.cfg_save),
             web.post("/api/config/test", self.cfg_test),
@@ -391,6 +394,35 @@ class App:
             for t in tasks.values():
                 t.cancel()
         return ws
+
+    # view mode (simple / advanced) per Home Assistant user – ingress tells us who is looking
+    def _ui_modes(self) -> dict:
+        try:
+            with open(self.ui_modes_file, encoding="utf-8") as fh:
+                return json.load(fh)
+        except (OSError, ValueError):
+            return {}
+
+    async def ui_mode_get(self, req: web.Request) -> web.Response:
+        user = req.headers.get("X-Remote-User-Id", "")
+        modes = self._ui_modes()
+        return web.json_response({"user": user, "name": req.headers.get("X-Remote-User-Display-Name", ""),
+                                  "mode": modes.get(user) if user else None, "all": modes if not user else None})
+
+    async def ui_mode_set(self, req: web.Request) -> web.Response:
+        data = await req.json()
+        mode = data.get("mode")
+        if mode not in ("simple", "advanced"):
+            return web.json_response({"error": "mode skal være simple eller advanced"}, status=400)
+        # from the UI: the signed-in user; without ingress (admin tools on the add-on port) a user_id may be given
+        user = req.headers.get("X-Remote-User-Id") or data.get("user_id") or ""
+        if not user:
+            return web.json_response({"error": "ukendt bruger"}, status=400)
+        modes = self._ui_modes()
+        modes[user] = mode
+        with open(self.ui_modes_file, "w", encoding="utf-8") as fh:
+            json.dump(modes, fh)
+        return web.json_response({"user": user, "mode": mode})
 
     async def streaminfo_run(self, _req: web.Request) -> web.Response:
         if not self.sinfo.running:
