@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.13.1
+- Camera AI status shows received ONVIF topics, rules and pull count (diagnostics).
+
 ## 0.13.0
 - Number-plate log in the NVR (replaces the HA automation "Nummerplader: log fremmede biler i indkørslen"): per camera "Læs nummerplader (Claude)". When an event starts, three pictures (≈ +1, +3, +6 s) go to HA's AI Task; plates that are not in `input_text.egne_nummerplader` are added to `todo.nummerplader`. At most one check per camera per 20 s. Pictures in /media/nummerplader, kept 30 days. Options: plate_ai_task, plate_todo, plate_own_entity.
 

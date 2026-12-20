@@ -107,6 +107,8 @@ class OnvifCamera:
         self.state = "starter"            # shown on the camera card
         self.last_error = ""
         self.last_event: float | None = None
+        self.topics: dict[str, int] = {}      # topic -> messages received (shows the subscription is alive)
+        self.pulls = 0
 
     async def _post(self, http: aiohttp.ClientSession, url: str, body: str, timeout: float = 15) -> str:
         async with http.post(url, data=body.encode(),
@@ -161,6 +163,12 @@ class OnvifCamera:
                     self.user, self.password, pb,
                     "http://www.onvif.org/ver10/events/wsdl/PullPointSubscription/PullMessagesRequest", pull),
                     timeout=PULL_TIMEOUT + 15)
+                self.pulls += 1
+                for m in NOTIF_RE.finditer(text):
+                    tm = TOPIC_RE.search(m.group(0))
+                    if tm:
+                        t = tm.group("t").strip()
+                        self.topics[t] = self.topics.get(t, 0) + 1
                 for rule, state in parse_ai(text):
                     self.rules[rule] = state
                 await self._set(any(self.rules.values()))
@@ -193,7 +201,8 @@ class OnvifCamera:
                     backoff = min(backoff * 2, 300)
 
     def status(self) -> dict:
-        return {"state": self.state, "error": self.last_error, "motion": self.motion, "last_event": self.last_event}
+        return {"state": self.state, "error": self.last_error, "motion": self.motion, "last_event": self.last_event,
+                "rules": self.rules, "pulls": self.pulls, "topics": self.topics}
 
 
 class OnvifEvents:
