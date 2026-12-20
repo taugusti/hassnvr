@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.9.2
+- Phones where the screen can't be turned by the page (e.g. the Home Assistant app on Android): an enlarged camera held upright is shown turned 90° in the landscape layout; timeline dragging follows the turned picture. Turning the phone yourself, or Chrome turning it, switches to the normal landscape layout.
+
 ## 0.9.1
 - Double-click (or ⤢) on a camera on the wall opens it straight in full screen; Esc / ← goes back to the wall. ⛶ leaves full screen but keeps the camera enlarged.
 - Phones: full screen turns the picture to landscape where the browser allows it (Android Chrome); the screen orientation is released again afterwards.

@@ -196,7 +196,7 @@ const Video = {
     });
     cv.addEventListener("mouseleave", () => { this.hover = null; this.draw(); });
     let touch = null;
-    const tx = (t) => t.clientX - cv.getBoundingClientRect().left;
+    const tx = (t) => this.rotated() ? t.clientY - cv.getBoundingClientRect().top : t.clientX - cv.getBoundingClientRect().left;
     cv.addEventListener("touchstart", (e) => {
       e.preventDefault();
       const ts = [...e.touches];
@@ -276,7 +276,7 @@ const Video = {
       if (!document.fullscreenElement && this._fsFromWall && this.mode === "single") { this._fsFromWall = false; this.back(); }
       wake(); setTimeout(() => this.resize(), 100);
     });
-    window.addEventListener("resize", () => this.resize());
+    window.addEventListener("resize", () => { this.resize(); this.updateRot(); });
     for (const [n, c] of [["Optaget", "var(--rec)"], ["Person", "var(--person)"], ["Køretøj", "var(--vehicle)"], ["Dyr", "var(--animal)"], ["Andet", "var(--other)"]])
       $("#legend").append(el("span", {}, el("i", { style: `background:${c}` }), n));
     document.addEventListener("visibilitychange", () => {
@@ -293,7 +293,7 @@ const Video = {
   },
 
   refreshCameras() { if (this.active && this.mode === "wall") this.renderWall(); },
-  activate() { this.active = true; document.body.classList.toggle("mode-wall", this.mode === "wall"); document.body.classList.toggle("mode-single", this.mode === "single"); if (this.mode === "wall") this.renderWall(); else this.renderSingle(); this.reload(); this.resize(); },
+  activate() { this.active = true; document.body.classList.toggle("mode-wall", this.mode === "wall"); document.body.classList.toggle("mode-single", this.mode === "single"); if (this.mode === "wall") this.renderWall(); else this.renderSingle(); this.reload(); this.resize(); this.updateRot(); },
   deactivate() { if (this.mode === "single") { this.toWall(); if (history.state && history.state.nvrSingle) history.replaceState(null, "", location.hash); } this.active = false; this.gen++; this.stopSingle(); $("#wall").innerHTML = ""; },
 
   cur() { return this.live ? now() : this.t; },
@@ -310,6 +310,7 @@ const Video = {
     this.stopSingle();
     this.mode = "wall"; this.cam = null;
     document.body.classList.add("mode-wall"); document.body.classList.remove("mode-single");
+    setTimeout(() => this.updateRot(), 0);
     $("#single").classList.add("hidden"); $("#wall").classList.remove("hidden"); $("#v-back").classList.add("hidden");
     this.updateTitle();
     this.renderWall(); this.reload();
@@ -330,6 +331,7 @@ const Video = {
     const fr = $("#v-frame");
     if (placeholder) { fr.src = placeholder; fr.classList.remove("hidden"); } else fr.classList.add("hidden");
     document.body.classList.add("mode-single"); document.body.classList.remove("mode-wall");
+    setTimeout(() => this.updateRot(), 400);       // after a possible screen turn by the browser
     $("#wall").innerHTML = ""; $("#wall").classList.add("hidden"); $("#single").classList.remove("hidden"); $("#v-back").classList.remove("hidden");
     this.updateTitle();
     if (t != null) { this.live = false; this.t = t; }
@@ -687,6 +689,15 @@ const Video = {
       r.classList.toggle("current", !this.live && !!ev && t >= ev.start - 5 && t <= (ev.end || ev.start) + 5);
     }
   },
+  /* phones held upright with an enlarged camera: where the app can't turn the screen (e.g. the HA app),
+     the page turns itself 90° so the picture is shown in landscape */
+  updateRot() {
+    const on = this.active && this.mode === "single" && matchMedia("(pointer: coarse)").matches && innerHeight > innerWidth;
+    if (on === document.body.classList.contains("rot")) return;
+    document.body.classList.toggle("rot", on);
+    setTimeout(() => this.resize(), 50);
+  },
+  rotated() { return document.body.classList.contains("rot"); },
   /* opening a camera from the wall goes straight to full screen (must run inside the click) */
   enterFull() {
     if (!document.fullscreenEnabled || document.fullscreenElement) return;
