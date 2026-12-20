@@ -1,5 +1,5 @@
 name: hassnvr
-version: "0.10.7"
+version: "0.10.8"
 slug: hassnvr
 description: NVR for Home Assistant – continuous recording to network storage, video wall, timeline with events and playback
 url: https://github.com/taugusti/hassnvr
@@ -12,7 +12,7 @@ init: false
 ingress: true
 ingress_port: 8099
 panel_icon: mdi:cctv
-panel_title: NVR
+panel_title: Kameraer
 homeassistant_api: true
 map:
   - media:rw

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.8
+- Timeline zoom is back at 12 hours every time a camera is enlarged, on returning to the wall and when the Video page is opened.
+- Sidebar name and page title "Kameraer" instead of "NVR".
+
 ## 0.10.7
 - Indstillinger: the "Hændelser fra HA" card is gone; a red warning appears only if the connection to Home Assistant's events is lost.
 

@@ -157,7 +157,7 @@ async function loadFrame(img, url) {
 /* ---------------- video: wall + single camera, live + recordings ---------------- */
 const Video = {
   mode: "wall", cam: null, sel: null, live: true, t: now(), playing: false, rate: 1,
-  span: 12 * 3600, loaded: [0, 0], cover: [], segs: [], events: [],
+  span: 12 * 3600, DEFAULT_SPAN: 12 * 3600, loaded: [0, 0], cover: [], segs: [], events: [],
   gen: 0, active: false, frameMode: false, loading: false, seg: null, preloaded: null, vids: null, idx: 0, clock: null,
 
   init() {
@@ -306,7 +306,7 @@ const Video = {
   },
 
   refreshCameras() { if (this.active && this.mode === "wall") this.renderWall(); },
-  activate() { this.active = true; document.body.classList.toggle("mode-wall", this.mode === "wall"); document.body.classList.toggle("mode-single", this.mode === "single"); if (this.mode === "wall") this.renderWall(); else this.renderSingle(); this.reload(); this.resize(); this.updateRot(); },
+  activate() { this.active = true; this.span = this.DEFAULT_SPAN; document.body.classList.toggle("mode-wall", this.mode === "wall"); document.body.classList.toggle("mode-single", this.mode === "single"); if (this.mode === "wall") this.renderWall(); else this.renderSingle(); this.reload(); this.resize(); this.updateRot(); },
   deactivate() { if (this.mode === "single") { this.toWall(); if (history.state && history.state.nvrSingle) history.replaceState(null, "", location.hash); } this.active = false; this.gen++; this.stopSingle(); $("#wall").innerHTML = ""; },
 
   cur() { return this.live ? now() : this.t; },
@@ -324,6 +324,7 @@ const Video = {
   },
   toWall() {
     this._fsFromWall = false;
+    this.span = this.DEFAULT_SPAN;                      // back on the wall: 12 h zoom again
     if (SIMPLE) { this.live = true; this.playing = false; this.sel = null; }
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     this.stopSingle();
@@ -355,6 +356,7 @@ const Video = {
     $("#wall").innerHTML = ""; $("#wall").classList.add("hidden"); $("#single").classList.remove("hidden"); $("#v-back").classList.remove("hidden");
     this.updateTitle();
     this.livePaused = false;
+    this.span = this.DEFAULT_SPAN;                      // every enlarged camera starts at 12 h zoom
     if (t != null) { this.live = false; this.t = t; this.playing = true; }
     this.updateBadges();
     this.reload().then(() => this.renderSingle());
