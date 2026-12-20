@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.7.0
+- Smoother video wall: up to 10 pictures per second per camera on PC, 6 on phones. Flow control: the server sends the next picture only when the browser has shown the previous one, so a slow phone or link gets fewer pictures instead of delay.
+- New: frame rate, key-frame interval and bitrate of each camera's main and substream are measured (via go2rtc, no extra camera connection) at start, every 6 h and with "Mål nu" on the Status page. Shown on Status and on the camera cards, with a warning when they deviate from the recommendation (10 fps, Indkørsel 15 fps, key frame every 1–2 s).
+
 ## 0.6.1
 - The event list is removed from the Video page (it lives only on the Events page); the video uses the full width. Events are still shown on the timeline.
 - ⏮ / ⏭ find the nearest event even when it is far outside the loaded window (asks the server; before, only ±12 h around the playhead).

@@ -191,3 +191,16 @@ def test_store_rename_moves_recordings():
         st.rename_camera("indkorsel", "dorklokke")
         assert st.segments("dorklokke", 0, 5)[0]["path"] == "indkorsel/x.mp4"
         assert cs.list()[0]["id"] == "dorklokke"
+
+
+def test_streaminfo_analyse():
+    import streaminfo
+    lines = []
+    for i in range(121):                       # 12 s at 10 fps, key frame every 2 s
+        lines.append(f"{i / 10:.3f},{5000 if i % 20 == 0 else 1000},{'K__' if i % 20 == 0 else '___'}")
+    r = streaminfo.analyse(lines)
+    assert r["ok"] and r["fps"] == 10.0 and r["gop"] == 2.0
+    assert streaminfo.advice(r, "gaardhave") == []
+    assert streaminfo.advice(r, "indkorsel")          # 15 fps wanted there
+    slow = streaminfo.analyse([f"{i / 10:.3f},1000,{'K' if i == 0 else '_'}" for i in range(121)])
+    assert slow["gop"] is None and "nøglebillede" in streaminfo.advice(slow)[0]

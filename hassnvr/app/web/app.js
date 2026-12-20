@@ -6,6 +6,7 @@ const el = (tag, attrs = {}, ...kids) => {
   const e = document.createElement(tag);
   for (const [k, v] of Object.entries(attrs)) {
     if (k === "class") e.className = v;
+    else if (k === "html") e.innerHTML = v;
     else if (k.startsWith("on")) e.addEventListener(k.slice(2), v);
     else e.setAttribute(k, v);
   }
@@ -376,18 +377,29 @@ const Video = {
     ws.onmessage = (e) => {
       const buf = new Uint8Array(e.data), n = (buf[0] << 8) | buf[1];
       const head = JSON.parse(new TextDecoder().decode(buf.subarray(2, 2 + n)));
-      const sub = this.feedSubs.get(head.s); if (!sub) return;
+      const ack = () => { if (ws.readyState === 1) ws.send(JSON.stringify({ a: head.s })); };
+      const sub = this.feedSubs.get(head.s); if (!sub) { ack(); return; }
+      // decode off-screen first, then swap: no flicker, and the ack tells the server we are ready for the next one
       const url = URL.createObjectURL(new Blob([buf.subarray(2 + n)], { type: "image/jpeg" }));
-      const old = sub.img._obj; sub.img.src = url; sub.img._obj = url; if (old) setTimeout(() => URL.revokeObjectURL(old), 1000);
-      sub.last = Date.now(); sub.onFrame();
+      const pic = new Image(); pic.src = url;
+      pic.decode().catch(() => {}).then(() => {
+        const old = sub.img._obj; sub.img.src = url; sub.img._obj = url; if (old) URL.revokeObjectURL(old);
+        sub.last = Date.now(); sub.onFrame();
+        requestAnimationFrame(ack);
+      });
     };
     ws.onclose = () => { if (this.liveFeed === ws) this.liveFeed = null; };
     this.liveFeed = ws;
     return ws;
   },
   feedSubs: new Map(),
+  feedFps() {
+    // phones and small screens get fewer pictures per second (battery, data, CPU); the server also slows down
+    // by itself when the browser or the link can't keep up
+    return matchMedia("(max-width: 760px), (pointer: coarse)").matches ? 6 : 10;
+  },
   feedSubscribe() {
-    if (this.liveFeed && this.liveFeed.readyState === 1) this.liveFeed.send(JSON.stringify({ streams: [...this.feedSubs.keys()] }));
+    if (this.liveFeed && this.liveFeed.readyState === 1) this.liveFeed.send(JSON.stringify({ streams: [...this.feedSubs.keys()], fps: this.feedFps() }));
   },
   feedClose() { this.feedSubs.clear(); if (this.liveFeed) { try { this.liveFeed.close(); } catch (e) {} this.liveFeed = null; } },
 
@@ -809,7 +821,8 @@ const Cams = {
       const card = el("div", { class: "camcard" + (this.editing && this.editing.id === c.id ? " selected" : ""), onclick: () => this.edit(c) }, thumb,
         el("div", { class: "meta" }, el("strong", {}, c.name || c.host || c.url),
           el("div", { class: "sub" }, [c.name ? c.host : "", c.type || "RTSP", { continuous: "optager hele tiden", events: "optager ved hændelser", off: "optager ikke" }[c.record || "continuous"]].filter(Boolean).join(" · ")),
-          el("div", {}, state)));
+          el("div", {}, state),
+          st && st.stream && st.stream.main ? el("div", { class: "sub", html: streamHtml(st.stream) }) : ""));
       card.dataset.id = c.id;
       box.append(card);
     }
@@ -967,6 +980,21 @@ const Cams = {
 };
 
 /* ---------------- status ---------------- */
+/* frame rate / key frames / bitrate as measured by the add-on */
+function streamText(s) {
+  if (!s) return "";
+  if (!s.ok) return `ikke målt: ${s.error}`;
+  const gop = s.gop != null ? `nøglebillede hvert ${s.gop} s` : `nøglebillede sjældnere end hvert ${s.gop_min} s`;
+  return `${s.fps} fps · ${gop} · ${(s.kbps / 1000).toFixed(1)} Mbit/s`;
+}
+function streamHtml(st) {
+  if (!st || (!st.main && !st.sub)) return `<span class="muted">måles…</span>`;
+  const bad = st.advice && st.advice.length;
+  return `<span class="${bad ? "bad" : "ok"}">${streamText(st.main)}</span>` +
+    (st.sub ? `<br><span class="muted">væg: ${streamText(st.sub)}</span>` : "") +
+    (bad ? `<br><span class="bad">⚠ ${st.advice.join("; ")}</span>` : "");
+}
+
 const Status = {
   async load() {
     const [st, cams] = await Promise.all([api("api/status"), api("api/cameras")]);
@@ -981,7 +1009,9 @@ const Status = {
       <div class="bar"><div style="width:${d.percent}%"></div></div></div>`);
     html.push(`<div class="card"><strong>Home Assistant-hændelser</strong> ${st.events.connected ? `<span class="ok">forbundet</span>` : `<span class="bad">ikke forbundet</span>`}
       – ${st.events.entities.length} entiteter${st.events.last_error ? ` – ${st.events.last_error}` : ""}</div>`);
-    html.push(`<table><tr><th>Kamera</th><th>Forbindelse</th><th>Optager</th><th>Seneste segment</th><th>Gemt</th><th>Fejl</th></tr>`);
+    html.push(`<div class="card"><strong>Billedrate og nøglebilleder</strong> måles automatisk hver 6. time.
+      <button id="st-measure" class="btn">Mål nu</button> <span id="st-mstate" class="muted"></span></div>`);
+    html.push(`<table><tr><th>Kamera</th><th>Forbindelse</th><th>Stream</th><th>Optager</th><th>Seneste segment</th><th>Gemt</th><th>Fejl</th></tr>`);
     for (const c of cams) {
       const r = c.recorder;
       const age = c.last ? Date.now() / 1000 - c.last : null;
@@ -990,7 +1020,7 @@ const Status = {
       const conn = !k ? `<span class="muted">tester…</span>` : k.ok
         ? `<span class="ok">✅ ${k.codec.toUpperCase()} ${k.width}×${k.height}</span>${k.sub && !k.sub.ok ? `<br><span class="bad">substream: ${k.sub.error}</span>` : ""}`
         : `<span class="bad">❌ ${k.error}</span>`;
-      html.push(`<tr><td>${c.name}<br><span class="muted">${c.host} · ${c.record}</span></td><td>${conn}</td>
+      html.push(`<tr><td>${c.name}<br><span class="muted">${c.host} · ${c.record}</span></td><td>${conn}</td><td>${streamHtml(c.stream)}</td>
         <td class="${r.state === "off" ? "muted" : ok ? "ok" : "bad"}">${r.state}${r.restarts ? ` (${r.restarts} genstarter)` : ""}${r.cached_segments > 1 ? `<br>${r.cached_segments} i cache` : ""}</td>
         <td>${c.last ? new Date(c.last * 1000).toLocaleString("da-DK") : "–"}</td>
         <td>${fmtBytes(c.bytes)}<br><span class="muted">${c.segments} segmenter</span></td>
@@ -998,6 +1028,11 @@ const Status = {
     }
     html.push(`</table><p class="muted">hassnvr ${st.version}</p>`);
     $("#status").innerHTML = html.join("");
+    $("#st-measure").onclick = async () => {
+      await fetch("api/streaminfo", { method: "POST" }).catch(() => {});
+      $("#st-mstate").textContent = "måler – tager ca. 30 sekunder…";
+      setTimeout(() => { if (!$("#status").hidden) this.load(); }, 35000);
+    };
   },
 };
 

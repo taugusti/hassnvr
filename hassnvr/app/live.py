@@ -1,7 +1,7 @@
 """Live pictures for the video wall.
 
 While somebody is watching a camera, one ffmpeg reads its substream from go2rtc (one steady connection)
-and produces ~2 JPEG pictures per second. They are handed out as an MJPEG stream (works in every browser
+and produces up to FPS JPEG pictures per second. They are handed out as an MJPEG stream (works in every browser
 and in the HA app) and as "latest picture". When nobody has asked for a picture for IDLE seconds, ffmpeg
 is stopped again.
 """
@@ -15,7 +15,7 @@ import go2rtc
 
 LOG = logging.getLogger("live")
 IDLE = 20          # stop a camera's picture producer this long after the last viewer
-FPS = 2
+FPS = 10           # most a client gets; each client asks for its own rate and is flow-controlled
 WIDTH = 640
 
 
@@ -41,7 +41,7 @@ class Producer:
                 "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin",
                 "-rtsp_transport", "tcp", "-timeout", "10000000", "-fflags", "nobuffer",
                 "-i", f"{go2rtc.RTSP}/{self.stream}",
-                "-an", "-vf", f"fps={FPS},scale={WIDTH}:-2", "-q:v", "6",
+                "-an", "-vf", f"fps={FPS},scale={WIDTH}:-2", "-q:v", "7",
                 "-f", "image2pipe", "-c:v", "mjpeg", "pipe:1",
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
             buf = b""

@@ -14,6 +14,7 @@ import aiohttp
 from aiohttp import web
 
 import camcheck
+import streaminfo
 import cameras as cameras_mod
 import go2rtc
 import ha_events
@@ -48,6 +49,7 @@ class App:
         self.started = time.time()
         self._frame_sem = asyncio.Semaphore(3)
         self.live = live_mod.Live()
+        self.sinfo = streaminfo.StreamInfo()
         self._h264_sem = asyncio.Semaphore(2)
         self._frame_cache: dict = {}
 
@@ -81,6 +83,8 @@ class App:
         self._start_recorders(self.cfg.cameras)
         self._restart_watchers()
         asyncio.create_task(retention.loop(lambda: self.cfg, self.store))
+        asyncio.create_task(self.sinfo.run(lambda: [s for c in self.cfg.cameras
+                                                    for s in ([c.id, c.live_stream] if c.sub_url else [c.id])]))
 
     def _start_recorders(self, cams) -> None:
         for cam in cams:
@@ -156,6 +160,7 @@ class App:
             web.get("/api/live/{stream}.mjpeg", self.live_mjpeg),
             web.get("/api/live/{stream}.jpg", self.live_jpg),
             web.get("/api/h264", self.h264),
+            web.post("/api/streaminfo", self.streaminfo_run),
             web.get("/api/config/cameras", self.cfg_list),
             web.post("/api/config/cameras", self.cfg_save),
             web.post("/api/config/test", self.cfg_test),
@@ -190,6 +195,9 @@ class App:
                 "bytes": st.get("bytes") or 0, "segments": st.get("n") or 0,
                 "recorder": rec.status() if rec else {"state": "off"},
                 "events": [e.entity_id for e in cam.events],
+                "stream": {"main": self.sinfo.results.get(cam.id),
+                           "sub": self.sinfo.results.get(cam.live_stream) if cam.sub_url else None,
+                           "advice": streaminfo.advice(self.sinfo.results.get(cam.id), cam.id)},
             })
         return web.json_response(out)
 
@@ -325,14 +333,30 @@ class App:
         tasks: dict[str, asyncio.Task] = {}
         send_lock = asyncio.Lock()
 
+        fps = {"v": live_mod.FPS}
+        acks: dict[str, asyncio.Event] = {}
+
         async def pump(stream: str) -> None:
             last = 0.0
+            ack = acks.setdefault(stream, asyncio.Event())
+            ack.set()
             while not ws.closed:
+                # flow control: wait until the browser has shown the previous picture, so a slow link or
+                # phone gets fewer pictures instead of a growing delay
+                try:
+                    await asyncio.wait_for(ack.wait(), 4)
+                except asyncio.TimeoutError:
+                    pass
                 prod = self.live.get(stream)
                 frame, at = await prod.next_frame(last, timeout=10)
                 if frame is None or ws.closed:
                     continue
+                gap = 1 / max(1, fps["v"])
+                if at - last < gap * 0.8:
+                    await asyncio.sleep(gap - (at - last))
+                    continue
                 last = at
+                ack.clear()
                 head = json.dumps({"s": stream, "t": round(at, 2)}).encode()
                 async with send_lock:
                     await ws.send_bytes(len(head).to_bytes(2, "big") + head + frame)
@@ -342,9 +366,19 @@ class App:
                 if msg.type != aiohttp.WSMsgType.TEXT:
                     continue
                 try:
-                    wanted = {x for x in json.loads(msg.data).get("streams", []) if self._stream_ok(x)}
+                    data = json.loads(msg.data)
                 except ValueError:
                     continue
+                if "a" in data:                       # picture shown
+                    ev = acks.get(data["a"])
+                    if ev:
+                        ev.set()
+                    continue
+                if "fps" in data:
+                    fps["v"] = max(1, min(live_mod.FPS, int(data["fps"] or live_mod.FPS)))
+                if "streams" not in data:
+                    continue
+                wanted = {x for x in data["streams"] if self._stream_ok(x)}
                 for name in list(tasks):
                     if name not in wanted:
                         tasks.pop(name).cancel()
@@ -357,6 +391,11 @@ class App:
             for t in tasks.values():
                 t.cancel()
         return ws
+
+    async def streaminfo_run(self, _req: web.Request) -> web.Response:
+        if not self.sinfo.running:
+            self.sinfo.request()
+        return web.json_response({"running": True})
 
     async def live_jpg(self, req: web.Request) -> web.Response:
         stream = req.match_info["stream"]
