@@ -279,7 +279,7 @@ body.simple.mode-wall .v-dock, body.simple.mode-wall .legend, body.simple .tile 
 body.simple .tile { cursor: pointer; }
 /* phones: fewer buttons so the row fits one line (simple mode keeps only the basics) */
 .controls button { white-space: nowrap; }
-body.simple #v-prevev, body.simple #v-nextev, body.simple #v-speed, body.simple #v-download { display: none; }
+body.simple #v-speed, body.simple #v-download { display: none; }
 @media (max-width: 480px) {
   #v-download, #v-mute { display: none !important; }
   .controls button, .controls select { padding: 6px 6px; }
@@ -292,3 +292,6 @@ body.mode-single .v-dock { min-width: 0; max-width: 100%; }
 .sys-version { grid-column: 1 / -1; font-size: 12px; }
 .sys-item .radio { margin-right: 16px; display: inline-block; margin-top: 4px; cursor: pointer; white-space: nowrap; }
 .sys-item .radio input { vertical-align: -2px; margin-right: 4px; }
+
+/* back: clearly navigation, not a video control */
+.back-btn { background: var(--accent) !important; color: #fff !important; border-color: var(--accent) !important; font-weight: 700; margin-right: 10px; }

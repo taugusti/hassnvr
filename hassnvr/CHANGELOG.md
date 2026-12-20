@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.11.0
+- Timeline default ±12 hours around the playhead (24 h shown).
+- Events visible again: long events (over 10 min – e.g. camera AI reporting motion for hours in fog) are drawn as a faint strip at the bottom; short events are drawn full height on top of them.
+- Simple mode has ⏮ / ⏭ (previous/next event) again.
+- Back button "← Tilbage" in the accent colour, set apart from the video controls.
+
 ## 0.10.8
 - Timeline zoom is back at 12 hours every time a camera is enlarged, on returning to the wall and when the Video page is opened.
 - Sidebar name and page title "Kameraer" instead of "NVR".

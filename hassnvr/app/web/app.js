@@ -157,7 +157,7 @@ async function loadFrame(img, url) {
 /* ---------------- video: wall + single camera, live + recordings ---------------- */
 const Video = {
   mode: "wall", cam: null, sel: null, live: true, t: now(), playing: false, rate: 1,
-  span: 12 * 3600, DEFAULT_SPAN: 12 * 3600, loaded: [0, 0], cover: [], segs: [], events: [],
+  span: 24 * 3600, DEFAULT_SPAN: 24 * 3600, loaded: [0, 0], cover: [], segs: [], events: [],
   gen: 0, active: false, frameMode: false, loading: false, seg: null, preloaded: null, vids: null, idx: 0, clock: null,
 
   init() {
@@ -324,7 +324,7 @@ const Video = {
   },
   toWall() {
     this._fsFromWall = false;
-    this.span = this.DEFAULT_SPAN;                      // back on the wall: 12 h zoom again
+    this.span = this.DEFAULT_SPAN;                      // back on the wall: ±12 h zoom again
     if (SIMPLE) { this.live = true; this.playing = false; this.sel = null; }
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     this.stopSingle();
@@ -356,7 +356,7 @@ const Video = {
     $("#wall").innerHTML = ""; $("#wall").classList.add("hidden"); $("#single").classList.remove("hidden"); $("#v-back").classList.remove("hidden");
     this.updateTitle();
     this.livePaused = false;
-    this.span = this.DEFAULT_SPAN;                      // every enlarged camera starts at 12 h zoom
+    this.span = this.DEFAULT_SPAN;                      // every enlarged camera starts at ±12 h zoom
     if (t != null) { this.live = false; this.t = t; this.playing = true; }
     this.updateBadges();
     this.reload().then(() => this.renderSingle());
@@ -798,10 +798,16 @@ const Video = {
     ctx.fillStyle = cssVar("var(--rec)");
     const rec = (this.mode === "single" || this.sel) ? this.segs.map((s) => [s.start, s.end]) : this.cover;
     for (const [s, e] of rec) { if (e < a || s > b) continue; ctx.fillRect(X(s), barTop, Math.max(1, X(e) - X(s) + 0.5), barH); }
-    for (const ev of this.events) {
+    // long events (e.g. camera AI stuck on "motion" in fog for hours) are drawn as a thin, faint strip at the
+    // bottom so they don't cover the short ones; the short ones are drawn last, full height, on top
+    const LONG = 600;
+    const evs = this.events.map((ev) => [ev, (ev.end || n) - ev.start]).sort((x, y) => y[1] - x[1]);
+    for (const [ev, dur] of evs) {
       const e = ev.end || n; if (e < a || ev.start > b) continue;
       ctx.fillStyle = cssVar(labelColor(ev.label));
-      ctx.fillRect(X(ev.start), barTop + 3, Math.max(3, X(e) - X(ev.start)), barH - 6);
+      if (dur > LONG) {
+        ctx.globalAlpha = 0.45; ctx.fillRect(X(ev.start), barTop + barH - 6, Math.max(3, X(e) - X(ev.start)), 4); ctx.globalAlpha = 1;
+      } else ctx.fillRect(X(ev.start), barTop + 3, Math.max(3, X(e) - X(ev.start)), barH - 6);
     }
     // ticks + labels on round local times; the step follows the zoom level
     const STEPS = [60, 300, 600, 900, 1800, 3600, 10800, 21600, 43200, 86400, 7 * 86400, 14 * 86400, 30 * 86400];
