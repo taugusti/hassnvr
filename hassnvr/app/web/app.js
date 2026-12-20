@@ -917,7 +917,7 @@ const post = async (path, body, method = "POST") => {
   if (!r.ok) throw new Error(j.error || r.status);
   return j;
 };
-const F = ["name", "host", "type", "username", "password", "record", "rtsp_port", "url", "sub_url", "events", "bridge_camera"];
+const F = ["name", "host", "type", "username", "password", "record", "rtsp_port", "url", "sub_url", "events"];
 const Cams = {
   lastTest: {}, timer: null,
   list: [], editing: null, defUser: "", baseline: "", busyState: null, session: 0,
@@ -927,7 +927,7 @@ const Cams = {
     $("#f-test").onclick = () => this.test();
     $("#f-save").onclick = () => this.save();
     $("#f-delete").onclick = () => this.remove();
-    for (const id of [...F.map((f) => "#f-" + f), "#f-audio", "#f-enabled"]) {
+    for (const id of [...F.map((f) => "#f-" + f), "#f-audio", "#f-enabled", "#f-camera_ai"]) {
       $(id).addEventListener("input", () => this.refresh());
       $(id).addEventListener("change", () => this.refresh());
     }
@@ -1009,6 +1009,7 @@ const Cams = {
     if (c && c.type === undefined) $("#f-type").value = "";
     if (c && !c.record) $("#f-record").value = "continuous";
     $("#f-audio").checked = !!(c && c.audio);
+    $("#f-camera_ai").checked = c && c.camera_ai != null ? !!c.camera_ai : ((c && c.type) || $("#f-type").value) === "milesight";
     $("#f-enabled").checked = !(c && c.enabled === false);
     this.baseline = c ? this.snapshot() : "";
     $("#f-result").classList.add("hidden"); $("#f-result").innerHTML = "";
@@ -1028,6 +1029,7 @@ const Cams = {
     const d = {};
     for (const f of F) { const v = $("#f-" + f).value.trim(); if (v) d[f] = f === "rtsp_port" ? +v : v; }
     d.audio = $("#f-audio").checked;
+    d.camera_ai = $("#f-camera_ai").checked;
     if (!$("#f-enabled").checked) d.enabled = false;
     if (this.editing) d.id = this.editing.id;
     return d;
@@ -1167,7 +1169,9 @@ const Status = {
     const bad = r.state === "error";
     return (r.state === "off" ? "" : `<span class="${bad ? "bad" : "muted"}">${label}${r.restarts ? ` (${r.restarts} genstarter)` : ""}</span> · `) +
       `<span class="muted">${c.segments} segmenter, ${fmtBytes(c.bytes)}${c.last ? ` · seneste ${age < 86400 ? fmtTime(c.last) : new Date(c.last * 1000).toLocaleDateString("da-DK")}` : ""}</span>` +
-      (r.last_error ? `<br><span class="bad">${r.last_error}</span>` : "");
+      (r.last_error ? `<br><span class="bad">${r.last_error}</span>` : "") +
+      (c.camera_ai ? (c.camera_ai.state === "fejl" ? `<br><span class="bad">kamera-AI: ${c.camera_ai.error}</span>`
+        : `<br><span class="muted">kamera-AI: ${c.camera_ai.state}${c.camera_ai.motion ? " – bevægelse nu" : ""}</span>`) : "");
   },
 };
 

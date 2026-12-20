@@ -70,6 +70,8 @@ class Camera:
     audio: bool
     events: list[EventSource] = field(default_factory=list)
     bridge_camera: str = ""
+    camera_ai: bool = False     # read the camera's own person/vehicle AI over ONVIF
+    onvif_port: int = 80
 
     @property
     def live_stream(self) -> str:
@@ -144,6 +146,8 @@ def from_dict(raw: dict) -> Settings:
             audio=bool(c.get("audio", False)),
             events=parse_events(c.get("events")),
             bridge_camera=(c.get("bridge_camera") or "").strip(),
+            camera_ai=bool(c["camera_ai"]) if c.get("camera_ai") is not None else (c.get("type") or "").lower() == "milesight",
+            onvif_port=int(c.get("onvif_port") or (8000 if (c.get("type") or "").lower() == "reolink" else 80)),
         ))
     return Settings(
         storage_path=(raw.get("storage_path") or "/media/nvr").rstrip("/"),

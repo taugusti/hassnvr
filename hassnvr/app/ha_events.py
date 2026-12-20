@@ -35,7 +35,7 @@ class HaEvents:
                 self.watch.setdefault(src.entity_id, []).append((cam.id, src.label))
         self.bridge: dict[str, list[str]] = {}
         for cam in settings.cameras:
-            if cam.bridge_camera:
+            if cam.bridge_camera and not cam.camera_ai:     # the NVR reads the camera's AI itself
                 self.bridge.setdefault(cam.bridge_camera.lower(), []).append(cam.id)
         self.open: dict[tuple[str, str], int] = {}
         self.connected = False
@@ -129,6 +129,18 @@ class HaEvents:
                 asyncio.create_task(self.snapshot(cam_id, ev_id))
             elif not motion and key in self.open:
                 self.store.close_event(self.open.pop(key), now)
+
+    async def apply_ai(self, cam_id: str, motion: bool) -> None:
+        """Camera AI (ONVIF, read by the NVR itself) -> one 'kamera-AI' event while motion is on."""
+        now = time.time()
+        key = (cam_id, "onvif-ai")
+        if motion and key not in self.open:
+            ev_id = self.store.open_event(cam_id, "kamera-AI", "kamera-AI", now)
+            self.open[key] = ev_id
+            LOG.info("event start: %s kamera-AI (ONVIF)", cam_id)
+            asyncio.create_task(self.snapshot(cam_id, ev_id))
+        elif not motion and key in self.open:
+            self.store.close_event(self.open.pop(key), now)
 
     def status(self) -> dict:
         return {"connected": self.connected, "entities": sorted(self.watch) + [f"bridge:{b}" for b in self.bridge], "open": len(self.open),

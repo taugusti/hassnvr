@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.12.0
+- Camera AI read directly from the cameras over ONVIF (PullPoint subscription with renew), replacing the separate ONVIF AI Bridge app. Per camera: "Kameraets egen AI (person/køretøj) giver hændelser" (on by default for Milesight). While any AI rule reports motion the camera has a "kamera-AI" event. Status on the camera card. Bridge events are ignored for cameras that use their own AI.
+
 ## 0.11.0
 - Timeline default ±12 hours around the playhead (24 h shown).
 - Events visible again: long events (over 10 min – e.g. camera AI reporting motion for hours in fog) are drawn as a faint strip at the bottom; short events are drawn full height on top of them.

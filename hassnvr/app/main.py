@@ -15,6 +15,7 @@ from aiohttp import web
 
 import camcheck
 import streaminfo
+import onvif_events
 import cameras as cameras_mod
 import go2rtc
 import ha_events
@@ -42,6 +43,7 @@ class App:
         self.store = Store(os.path.join(data_dir, "hassnvr.db"))
         self.recorders: dict[str, Recorder] = {}
         self.events = ha_events.HaEvents(self.cfg, self.store, self.snapshot)
+        self.onvif = onvif_events.OnvifEvents(lambda cid, on: self.events.apply_ai(cid, on))
         self.check = camcheck.CamCheck(self.cfg)
         self._events_task: asyncio.Task | None = None
         self._check_task: asyncio.Task | None = None
@@ -109,6 +111,7 @@ class App:
         self.check.results = {k: v for k, v in old.items() if any(c.id == k for c in self.cfg.cameras)}
         self._events_task = asyncio.create_task(self.events.run())
         self._check_task = asyncio.create_task(self.check.run(self.http))
+        self.onvif.apply(self.cfg.cameras)
 
     async def apply_cameras(self) -> None:
         """Hot-apply the camera list: restart go2rtc and the recorders whose camera changed."""
@@ -198,6 +201,7 @@ class App:
                 "bytes": st.get("bytes") or 0, "segments": st.get("n") or 0,
                 "recorder": rec.status() if rec else {"state": "off"},
                 "events": [e.entity_id for e in cam.events],
+                "camera_ai": self.onvif.status().get(cam.id),
                 "stream": {"main": self.sinfo.results.get(cam.id),
                            "sub": self.sinfo.results.get(cam.live_stream) if cam.sub_url else None,
                            "advice": streaminfo.advice(self.sinfo.results.get(cam.id), cam.id)},
@@ -261,6 +265,7 @@ class App:
             "retention_days": self.cfg.retention_days,
             "max_disk_percent": self.cfg.max_disk_percent,
             "events": self.events.status(),
+            "camera_ai": self.onvif.status(),
             "live": self.live.status(),
         })
 

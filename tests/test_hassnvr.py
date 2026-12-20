@@ -204,3 +204,55 @@ def test_streaminfo_analyse():
     assert streaminfo.advice(r, "indkorsel")          # 15 fps wanted there
     slow = streaminfo.analyse([f"{i / 10:.3f},1000,{'K' if i == 0 else '_'}" for i in range(121)])
     assert slow["gop"] is None and "nøglebillede" in streaminfo.advice(slow)[0]
+
+
+def test_onvif_camera_ai():
+    import asyncio
+    from aiohttp import web
+    import onvif_events
+
+    msgs = [("MyMotionDetectorRule1", "true"), ("MyMotionDetectorRule1", "false")]
+
+    def notif(rule, val):
+        return ('<wsnt:NotificationMessage><wsnt:Topic Dialect="x">tns1:RuleEngine/MotionDetector/Motion</wsnt:Topic>'
+                '<wsnt:Message><tt:Message UtcTime="2026-12-20T12:00:00Z" PropertyOperation="Changed">'
+                f'<tt:Source><tt:SimpleItem Name="Rule" Value="{rule}"/></tt:Source>'
+                f'<tt:Data><tt:SimpleItem Name="IsMotion" Value="{val}"/></tt:Data></tt:Message></wsnt:Message>'
+                '</wsnt:NotificationMessage>')
+
+    async def handler(req):
+        body = await req.text()
+        assert "PasswordDigest" in body and "<wsse:Username>admin</wsse:Username>" in body
+        if "GetCapabilities" in body:
+            return web.Response(text=f'<s:Envelope><s:Body><tds:Events><tt:XAddr>http://1.2.3.4:{req.url.port}/onvif/events</tt:XAddr></tds:Events></s:Body></s:Envelope>')
+        if "CreatePullPointSubscription" in body:
+            return web.Response(text=f'<s:Envelope><s:Body><tev:SubscriptionReference><wsa:Address>http://1.2.3.4:{req.url.port}/pull/1</wsa:Address></tev:SubscriptionReference></s:Body></s:Envelope>')
+        if "PullMessages" in body:
+            if msgs:
+                r, v = msgs.pop(0)
+                return web.Response(text="<s:Envelope><s:Body><tev:PullMessagesResponse>" + notif(r, v) + "</tev:PullMessagesResponse></s:Body></s:Envelope>")
+            await asyncio.sleep(0.2)
+            return web.Response(text="<s:Envelope><s:Body><tev:PullMessagesResponse/></s:Body></s:Envelope>")
+        return web.Response(text="<ok/>")
+
+    async def main():
+        app = web.Application(); app.router.add_post("/{tail:.*}", handler)
+        runner = web.AppRunner(app); await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0); await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+        seen = []
+
+        async def on_motion(cid, on):
+            seen.append((cid, on))
+        cam = onvif_events.OnvifCamera("indkorsel", "Indkørsel", "rtsp://admin:p%40ss@127.0.0.1/main", port, on_motion)
+        assert cam.password == "p@ss"
+        t = asyncio.create_task(cam.run())
+        for _ in range(50):
+            await asyncio.sleep(0.05)
+            if len(seen) >= 2:
+                break
+        t.cancel()
+        await runner.cleanup()
+        return seen
+
+    assert asyncio.run(main()) == [("indkorsel", True), ("indkorsel", False)]
