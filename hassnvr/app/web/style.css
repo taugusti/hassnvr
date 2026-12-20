@@ -288,3 +288,7 @@ body.simple #v-prevev, body.simple #v-nextev, body.simple #v-speed, body.simple 
 body.mode-single #view-video, body.mode-single .v-layout, body.mode-single .v-main, body.mode-single .stage,
 body.mode-single .v-dock { min-width: 0; max-width: 100%; }
 #timeline { max-width: 100%; }
+
+.sys-version { grid-column: 1 / -1; font-size: 12px; }
+.sys-item .radio { margin-right: 16px; display: inline-block; margin-top: 4px; cursor: pointer; white-space: nowrap; }
+.sys-item .radio input { vertical-align: -2px; margin-right: 4px; }

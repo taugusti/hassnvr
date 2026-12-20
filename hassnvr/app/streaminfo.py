@@ -1,7 +1,8 @@
 """Measures what each camera actually sends: frame rate, key-frame interval and bitrate.
 
 Measured through the local go2rtc restream (no extra connection to the camera) by reading the video
-packets for a few seconds. Runs shortly after start, every 6 hours, and on request from the UI.
+packets for a few seconds. Runs once shortly after the add-on starts (and on request); the result is only
+used to warn on a camera card when a camera's settings deviate from the recommendation.
 """
 from __future__ import annotations
 
@@ -13,7 +14,6 @@ import go2rtc
 
 LOG = logging.getLogger("streaminfo")
 SECONDS = 12          # long enough to see at least two key frames at a 5 s interval
-EVERY = 6 * 3600
 
 
 def analyse(lines: list[str]) -> dict:
@@ -107,7 +107,4 @@ class StreamInfo:
             except Exception as exc:  # noqa: BLE001
                 LOG.warning("stream measurement failed: %s", exc)
             self._kick.clear()
-            try:
-                await asyncio.wait_for(self._kick.wait(), EVERY)
-            except asyncio.TimeoutError:
-                pass
+            await self._kick.wait()

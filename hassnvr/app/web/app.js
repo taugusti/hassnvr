@@ -952,7 +952,7 @@ const Cams = {
         el("div", { class: "meta" }, el("strong", {}, c.name || c.host || c.url),
           el("div", { class: "sub" }, [c.name ? c.host : "", c.type || "RTSP", { continuous: "optager hele tiden", events: "optager ved hændelser", off: "optager ikke" }[c.record || "continuous"]].filter(Boolean).join(" · ")),
           el("div", {}, state),
-          st && st.stream && st.stream.main ? el("div", { class: "sub", html: streamHtml(st.stream) }) : "",
+          st && st.stream && st.stream.advice && st.stream.advice.length ? el("div", { class: "sub bad" }, "⚠ " + st.stream.advice.join("; ")) : "",
           el("div", { class: "sub rec", html: Status.recHtml(st) })));
       card.dataset.id = c.id;
       box.append(card);
@@ -1137,24 +1137,19 @@ const Status = {
     const d = st.disk;
     const days = CAMERAS.reduce((m, c) => c.first ? Math.min(m, c.first) : m, Infinity);
     box.innerHTML = `
+      <div class="sys-version muted">hassnvr ${st.version}</div>
+      <div class="sys-item"><strong>Visning for mig</strong><br>
+        <label class="radio"><input type="radio" name="uimode" value="simple"> Enkel</label>
+        <label class="radio"><input type="radio" name="uimode" value="advanced"> Avanceret</label></div>
       <div class="sys-item"><strong>Lager</strong> ${d.ok ? `<span class="ok">OK</span>` : `<span class="bad">IKKE TILGÆNGELIGT</span>`}
         ${fmtBytes(d.used)} af ${fmtBytes(d.total)} (${d.percent} %)<div class="bar"><div style="width:${d.percent}%"></div></div>
         <span class="muted">Slettes ved ${st.max_disk_percent} % eller efter ${st.retention_days} dage${isFinite(days) ? ` · ældste ${new Date(days * 1000).toLocaleDateString("da-DK")}` : ""}</span></div>
       <div class="sys-item"><strong>Hændelser fra HA</strong> ${st.events.connected ? `<span class="ok">forbundet</span>` : `<span class="bad">ikke forbundet</span>`}
-        <br><span class="muted">${st.events.entities.length} entiteter${st.events.last_error ? ` – ${st.events.last_error}` : ""}</span></div>
-      <div class="sys-item"><strong>Billedrate / nøglebilleder</strong> <button id="st-measure">Mål nu</button>
-        <br><span id="st-mstate" class="muted">måles automatisk hver 6. time</span></div>
-      <div class="sys-item"><strong>Visning for mig</strong>
-        <select id="st-uimode"><option value="simple">Enkel</option><option value="advanced">Avanceret</option></select>
-        <br><span class="muted">Enkel: væggen viser altid live – klik på et kamera for stort billede. Gælder for den bruger, der er logget ind i Home Assistant.</span></div>
-      <div class="sys-item muted">hassnvr ${st.version}</div>`;
-    $("#st-uimode").value = UI_MODE;
-    $("#st-uimode").onchange = (e) => setUiMode(e.target.value);
-    $("#st-measure").onclick = async () => {
-      await fetch("api/streaminfo", { method: "POST" }).catch(() => {});
-      $("#st-mstate").textContent = "måler – tager ca. 30 sekunder…";
-      setTimeout(() => { if ($("#view-cameras").classList.contains("active")) Cams.load(); }, 35000);
-    };
+        <br><span class="muted">${st.events.entities.length} entiteter${st.events.last_error ? ` – ${st.events.last_error}` : ""}</span></div>`;
+    for (const r of box.querySelectorAll('input[name="uimode"]')) {
+      r.checked = r.value === UI_MODE;
+      r.onchange = () => setUiMode(r.value);
+    }
   },
   /* recording state of one camera, for its card */
   recHtml(c) {

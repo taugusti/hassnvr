@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.6
+- Indstillinger: version number at the top, then "Visning for mig" as two radio buttons (Enkel / Avanceret, no description), storage and HA events. The frame-rate card and "Mål nu" are gone.
+- Frame rate / key frames are measured once when the add-on starts (no longer every 6 hours); a camera card only shows a ⚠ line if its settings deviate from the recommendation.
+
 ## 0.10.5
 - Enlarged camera opens playing: live from the wall, or the recording playing from an event / a past time.
 - The play button shows ⏸ while something moves (also live in the enlarged view) and ▶ only when still. ⏸ on live freezes the picture ("❚❚ LIVE (pause)"), ▶ returns to live. The badge shows ▶/❚❚ for recordings too.
