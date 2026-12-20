@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.10.5
+- Enlarged camera opens playing: live from the wall, or the recording playing from an event / a past time.
+- The play button shows ⏸ while something moves (also live in the enlarged view) and ▶ only when still. ⏸ on live freezes the picture ("❚❚ LIVE (pause)"), ▶ returns to live. The badge shows ▶/❚❚ for recordings too.
+
 ## 0.10.4
 - Simple mode on phones: a camera opens enlarged without browser full screen (full screen in the HA app showed only part of the picture); the whole picture is shown at full width. ⛶ still works by hand.
 - Flex layouts can no longer be widened by the timeline canvas or the button row.

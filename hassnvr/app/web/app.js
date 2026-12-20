@@ -354,7 +354,9 @@ const Video = {
     setTimeout(() => this.updateRot(), 400);       // after a possible screen turn by the browser
     $("#wall").innerHTML = ""; $("#wall").classList.add("hidden"); $("#single").classList.remove("hidden"); $("#v-back").classList.remove("hidden");
     this.updateTitle();
-    if (t != null) { this.live = false; this.t = t; }
+    this.livePaused = false;
+    if (t != null) { this.live = false; this.t = t; this.playing = true; }
+    this.updateBadges();
     this.reload().then(() => this.renderSingle());
   },
   async openAt(camId, t) {
@@ -622,18 +624,31 @@ const Video = {
   },
   goLive() {
     const was = this.live;
-    this.live = true; this.playing = false; this.setPlaying(false);
+    this.live = true; this.livePaused = false; this.playing = false; this.setPlaying(false);
     this.updateBadges(); this.ensureData();
     if (!was || this.mode === "single") { if (this.mode === "wall") this.renderWall(); else this.renderSingle(); }
     this.draw(); this.updateTime();
   },
   toggle() {
-    if (this.live) { this.seek(now() - 60, true); return; }   // from live: play the last minute
+    if (this.live && this.mode === "single") {               // enlarged live: ⏸ freezes the picture, ▶ goes back to live
+      const lv = $("#v-live video");
+      if (this.livePaused) { this.livePaused = false; this.renderSingle(); }
+      else { this.livePaused = true; if (lv) lv.pause(); }
+      this.setPlaying(this.playing);
+      return;
+    }
+    if (this.live) { this.seek(now() - 60, true); return; }   // wall: from live play the last minute
     const videoDriven = this.mode === "single" && !this.frameMode;
     if (videoDriven && this.seg) { const v = this.vids[this.idx]; if (v.paused) v.play().catch(() => {}); else v.pause(); }
     else this.setPlaying(!this.playing);
   },
-  setPlaying(p) { this.playing = p; $("#v-play").textContent = p ? "⏸" : "▶"; this.updateBadges(); },
+  setPlaying(p) { this.playing = p; this.updateBadges(); },
+  /* ⏸ while something moves (playback, or live in the enlarged view), ▶ while still */
+  updatePlayBtn() {
+    const moving = this.live ? (this.mode === "single" && !this.livePaused) : this.playing;
+    $("#v-play").textContent = moving ? "⏸" : "▶";
+    $("#v-play").title = moving ? "Pause (mellemrum)" : "Afspil (mellemrum)";
+  },
   async jumpEvent(dir) {
     const t = this.cur();
     let target = dir > 0 ? this.events.find((e) => e.start > t + 4) : [...this.events].reverse().find((e) => e.start < t - 4);
@@ -648,10 +663,12 @@ const Video = {
     if (target) this.seek(target.start - 3, true);
   },
   updateBadges() {
+    if (!this.live) this.livePaused = false;
+    this.updatePlayBtn();
     $("#v-golive").classList.toggle("on", this.live);
     const b = $("#v-badge");
     b.className = "v-badge" + (this.live ? " live" : "");
-    b.textContent = this.live ? "● LIVE" : "OPTAGELSE";
+    b.textContent = this.live ? (this.livePaused ? "❚❚ LIVE (pause)" : "● LIVE") : (this.playing ? "▶ OPTAGELSE" : "❚❚ OPTAGELSE");
   },
   updateTime() { this.draw(); },
 
