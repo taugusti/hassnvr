@@ -152,6 +152,7 @@ class App:
             web.get("/api/hours", self.api_hours),
             web.get("/api/coverage", self.api_coverage),
             web.get("/api/frame", self.api_frame),
+            web.get("/api/live/ws", self.live_ws),
             web.get("/api/live/{stream}.mjpeg", self.live_mjpeg),
             web.get("/api/live/{stream}.jpg", self.live_jpg),
             web.get("/api/h264", self.h264),
@@ -315,6 +316,47 @@ class App:
         except (ConnectionResetError, asyncio.CancelledError, RuntimeError):
             pass
         return resp
+
+    async def live_ws(self, req: web.Request) -> web.WebSocketResponse:
+        """One connection for the whole wall: the client sends {"streams": [...]}, the server pushes
+        each new picture as a binary message: 2-byte header length, JSON header {"s": stream, "t": time}, JPEG."""
+        ws = web.WebSocketResponse(heartbeat=20, max_msg_size=0)
+        await ws.prepare(req)
+        tasks: dict[str, asyncio.Task] = {}
+        send_lock = asyncio.Lock()
+
+        async def pump(stream: str) -> None:
+            last = 0.0
+            while not ws.closed:
+                prod = self.live.get(stream)
+                frame, at = await prod.next_frame(last, timeout=10)
+                if frame is None or ws.closed:
+                    continue
+                last = at
+                head = json.dumps({"s": stream, "t": round(at, 2)}).encode()
+                async with send_lock:
+                    await ws.send_bytes(len(head).to_bytes(2, "big") + head + frame)
+
+        try:
+            async for msg in ws:
+                if msg.type != aiohttp.WSMsgType.TEXT:
+                    continue
+                try:
+                    wanted = {x for x in json.loads(msg.data).get("streams", []) if self._stream_ok(x)}
+                except ValueError:
+                    continue
+                for name in list(tasks):
+                    if name not in wanted:
+                        tasks.pop(name).cancel()
+                for name in wanted:
+                    if name not in tasks:
+                        tasks[name] = asyncio.create_task(pump(name))
+        except (ConnectionResetError, asyncio.CancelledError):
+            pass
+        finally:
+            for t in tasks.values():
+                t.cancel()
+        return ws
 
     async def live_jpg(self, req: web.Request) -> web.Response:
         stream = req.match_info["stream"]

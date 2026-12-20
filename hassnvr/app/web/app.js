@@ -289,40 +289,50 @@ const Video = {
     }
   },
 
-  /* live picture on a wall tile: continuous MJPEG stream; if the proxy buffers it, latest-picture polling */
+  /* live pictures for the whole wall come through ONE websocket (browsers allow only ~6 connections per host) */
+  liveFeed: null,
+  feedConnect() {
+    if (this.liveFeed && this.liveFeed.readyState <= 1) return this.liveFeed;
+    const url = new URL("api/live/ws", location.href); url.protocol = url.protocol.replace("http", "ws");
+    const ws = new WebSocket(url); ws.binaryType = "arraybuffer";
+    ws.onopen = () => this.feedSubscribe();
+    ws.onmessage = (e) => {
+      const buf = new Uint8Array(e.data), n = (buf[0] << 8) | buf[1];
+      const head = JSON.parse(new TextDecoder().decode(buf.subarray(2, 2 + n)));
+      const sub = this.feedSubs.get(head.s); if (!sub) return;
+      const url = URL.createObjectURL(new Blob([buf.subarray(2 + n)], { type: "image/jpeg" }));
+      const old = sub.img._obj; sub.img.src = url; sub.img._obj = url; if (old) setTimeout(() => URL.revokeObjectURL(old), 1000);
+      sub.last = Date.now(); sub.onFrame();
+    };
+    ws.onclose = () => { if (this.liveFeed === ws) this.liveFeed = null; };
+    this.liveFeed = ws;
+    return ws;
+  },
+  feedSubs: new Map(),
+  feedSubscribe() {
+    if (this.liveFeed && this.liveFeed.readyState === 1) this.liveFeed.send(JSON.stringify({ streams: [...this.feedSubs.keys()] }));
+  },
+  feedClose() { this.feedSubs.clear(); if (this.liveFeed) { try { this.liveFeed.close(); } catch (e) {} this.liveFeed = null; } },
+
   async liveTile(c, img, msg, age, gen) {
-    const BLANK = "data:image/gif;base64,R0lGODlhAQABAAAAACw=";
     const still = () => gen === this.gen && this.active && this.live && !hidden();
     const showOk = () => { msg.style.display = "none"; img.style.opacity = 1; img.style.visibility = ""; age.textContent = ""; };
     const showErr = () => {
       msg.textContent = c.check && !c.check.ok ? `ingen forbindelse: ${c.check.error}` : "ingen forbindelse – prøver igen";
       msg.style.display = ""; img.style.opacity = .3;
     };
-    const src = encodeURIComponent(c.live);
-    if (!this.mjpegBroken) {
-      let first = false;
-      const onLoad = () => { first = true; showOk(); };
-      img.addEventListener("load", onLoad);
-      img.src = `api/live/${src}.mjpeg?_=${Date.now()}`;
-      for (let i = 0; i < 48 && still() && !first; i++) await sleep(250);      // up to 12 s for the first picture
-      if (first) {
-        while (still()) await sleep(500);                                        // the stream updates by itself
-        img.removeEventListener("load", onLoad); img.src = BLANK;               // closes the connection
-        return;
-      }
-      img.removeEventListener("load", onLoad); img.src = BLANK;
-      if (!still()) return;
-    }
-    let lastOk = Date.now(), mjpegFailed = !this.mjpegBroken;
+    const sub = { img, last: 0, onFrame: showOk };
+    this.feedSubs.set(c.live, sub);
+    this.feedConnect(); this.feedSubscribe();
+    const started = Date.now();
     while (still()) {
-      const ok = await loadInto(img, `api/live/${src}.jpg?_=${Date.now()}`, 14000);
-      if (!still()) return;
-      if (ok) {
-        lastOk = Date.now(); showOk();
-        if (mjpegFailed) { this.mjpegBroken = true; mjpegFailed = false; }    // pictures work, stream doesn't: stop trying it
-      } else if (Date.now() - lastOk > 12000) showErr();
-      await sleep(ok ? 600 : 3000);
+      await sleep(1000);
+      if (!this.liveFeed || this.liveFeed.readyState > 1) { this.feedConnect(); }   // reconnect after a drop
+      const stale = Date.now() - (sub.last || started);
+      if (stale > 12000) showErr();
     }
+    if (this.feedSubs.get(c.live) === sub) this.feedSubs.delete(c.live);
+    if (!this.feedSubs.size) this.feedClose(); else this.feedSubscribe();
   },
 
   select(id) {

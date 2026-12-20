@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.5.1
+- Fix: the live wall showed no pictures. Each tile held its own MJPEG connection open, and browsers allow only ~6 connections per address over plain HTTP – with 9 cameras everything else (pictures, API) queued forever. All live pictures now come through **one websocket** (`api/live/ws`), so the number of cameras no longer matters. It is closed when you leave the page or it is hidden.
+
 ## 0.5.0
 - **Stable live video wall:** a small picture service keeps one steady connection per camera (substream) while somebody is watching and makes ~2 pictures per second, sent as a continuous MJPEG stream that every browser and the HA app can show. It stops by itself 20 s after the last viewer. If a proxy should buffer the stream, the wall falls back to fetching the latest picture (instant, from the same service). Before, every picture opened a new camera connection and waited for a key frame (several seconds, often nothing).
 - **H.264 for one enlarged camera** when the browser cannot play H.265: live via go2rtc (`<camera>_h264`, 1280 px, only runs while watched) and recordings re-encoded on the fly (`api/h264`, 1280 px). Real, smooth video instead of pictures.
