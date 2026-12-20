@@ -146,21 +146,14 @@ async function loadFrame(img, url) {
 /* ---------------- video: wall + single camera, live + recordings ---------------- */
 const Video = {
   mode: "wall", cam: null, sel: null, live: true, t: now(), playing: false, rate: 1,
-  day: localMidnight(now()), view: [0, 0], cover: [], segs: [], events: [],
+  span: 6 * 3600, loaded: [0, 0], cover: [], segs: [], events: [],
   gen: 0, active: false, frameMode: false, loading: false, seg: null, preloaded: null, vids: null, idx: 0, clock: null,
 
   init() {
     this.vids = [$("#v0"), $("#v1")];
-    this.view = [this.day, this.day + 86400];
-    $("#v-date").value = dateInputValue(this.day);
-    $("#v-date").onchange = () => { const [y, m, d] = $("#v-date").value.split("-").map(Number); this.setDay(new Date(y, m - 1, d).getTime() / 1000); };
-    $("#v-prevday").onclick = () => this.shiftDay(-1);
-    $("#v-nextday").onclick = () => this.shiftDay(1);
-    $("#v-cols").onchange = () => this.renderWall();
-    // "← Videovæg" / Esc go through history so the phone's back button and ours behave the same
+    // "←" / Esc go through history so the phone's back button and ours behave the same
     $("#v-back").onclick = () => this.back();
     window.addEventListener("popstate", () => { if (this.mode === "single") this.toWall(); });
-    $("#v-all").onclick = () => this.select(null);
     $("#v-play").onclick = () => this.toggle();
     $("#v-rew").onclick = () => this.seek(this.cur() - 10);
     $("#v-fwd").onclick = () => this.seek(this.cur() + 10);
@@ -170,52 +163,84 @@ const Video = {
     $("#v-speed").onchange = () => { this.rate = +$("#v-speed").value; this.vids.forEach((v) => (v.playbackRate = this.rate)); };
     $("#v-mute").onclick = () => { const m = !this.vids[0].muted; this.vids.forEach((v) => (v.muted = m)); $("#v-mute").textContent = m ? "🔇" : "🔊"; };
     $("#v-download").onclick = () => { if (this.seg) el("a", { href: "rec/" + this.seg.path, download: `${this.cam}-${this.seg.path.split("/").slice(-2).join("_")}` }).click(); };
-    $("#v-zoom").onchange = () => this.zoom(+$("#v-zoom").value);
+
+    /* timeline: the playhead stays in the middle; dragging moves time, zoom is around the playhead */
     const cv = $("#timeline");
-    cv.addEventListener("click", (e) => this.seek(this.xToTime(e.offsetX)));
-    cv.addEventListener("mousemove", (e) => { this.hover = this.xToTime(e.offsetX); this.draw(); });
+    const W = () => cv.clientWidth;
+    let drag = null;
+    const scrubTo = (t) => {                         // move the playhead while dragging (no loading yet)
+      t = Math.min(t, now());
+      if (this.live && t < now() - 3) { this.live = false; this.updateBadges(); }
+      if (!this.live) this.t = t;
+      this.draw();
+    };
+    cv.addEventListener("pointerdown", (e) => {
+      if (e.pointerType === "touch") return;         // touch handled below (pinch needs two fingers)
+      cv.setPointerCapture(e.pointerId);
+      drag = { x0: e.offsetX, t0: this.cur(), moved: false };
+      this.dragging = true;
+    });
+    cv.addEventListener("pointermove", (e) => {
+      if (e.pointerType === "touch") return;
+      if (drag) {
+        const dx = e.offsetX - drag.x0;
+        if (Math.abs(dx) > 4) drag.moved = true;
+        if (drag.moved) scrubTo(drag.t0 - (dx / W()) * this.span);
+      } else { this.hover = this.xToTime(e.offsetX); this.draw(); }
+    });
+    cv.addEventListener("pointerup", (e) => {
+      if (e.pointerType === "touch" || !drag) return;
+      const d = drag; drag = null; this.dragging = false;
+      if (d.moved) this.seek(this.live ? now() : this.t);
+      else this.seek(this.xToTime(e.offsetX));
+    });
     cv.addEventListener("mouseleave", () => { this.hover = null; this.draw(); });
     let touch = null;
     const tx = (t) => t.clientX - cv.getBoundingClientRect().left;
     cv.addEventListener("touchstart", (e) => {
       e.preventDefault();
       const ts = [...e.touches];
-      touch = { start: [...this.view], moved: false, x0: tx(ts[0]), d0: ts.length > 1 ? Math.abs(tx(ts[0]) - tx(ts[1])) : 0, n: ts.length };
+      touch = { x0: tx(ts[0]), t0: this.cur(), span0: this.span, moved: false, n: ts.length,
+                d0: ts.length > 1 ? Math.abs(tx(ts[0]) - tx(ts[1])) : 0 };
+      this.dragging = true;
     }, { passive: false });
     cv.addEventListener("touchmove", (e) => {
       e.preventDefault(); if (!touch) return;
-      const ts = [...e.touches], W = cv.clientWidth, span0 = touch.start[1] - touch.start[0];
-      if (ts.length > 1 && touch.d0 > 10) {
-        const d = Math.abs(tx(ts[0]) - tx(ts[1])), mid = (tx(ts[0]) + tx(ts[1])) / 2;
-        const span = Math.max(300, Math.min(86400, span0 * touch.d0 / Math.max(10, d)));
-        const tMid = touch.start[0] + (mid / W) * span0;
-        this.zoomAt(span, tMid, mid / W); touch.moved = true;
-      } else if (ts.length === 1 && touch.n === 1) {
+      const ts = [...e.touches];
+      if (ts.length > 1) {
+        if (!touch.d0) { touch.d0 = Math.abs(tx(ts[0]) - tx(ts[1])); touch.span0 = this.span; }
+        const d = Math.abs(tx(ts[0]) - tx(ts[1]));
+        this.setSpan(touch.span0 * touch.d0 / Math.max(10, d)); touch.moved = true; touch.pinched = true;
+      } else if (!touch.pinched) {
         const dx = tx(ts[0]) - touch.x0;
         if (Math.abs(dx) > 6) touch.moved = true;
-        if (touch.moved) { const shift = -dx / W * span0; this.zoomAt(span0, touch.start[0] + shift, 0); }
+        if (touch.moved) scrubTo(touch.t0 - (dx / W()) * this.span);
       }
     }, { passive: false });
     cv.addEventListener("touchend", (e) => {
       e.preventDefault();
-      if (touch && !touch.moved && e.touches.length === 0) this.seek(this.xToTime(touch.x0));
-      if (e.touches.length === 0) touch = null;
+      if (e.touches.length) return;
+      const tch = touch; touch = null; this.dragging = false;
+      if (!tch) return;
+      if (tch.pinched) return;
+      if (tch.moved) this.seek(this.live ? now() : this.t);
+      else this.seek(this.xToTime(tch.x0));
     }, { passive: false });
+    let wheelCommit = null;
     cv.addEventListener("wheel", (e) => {
       e.preventDefault();
-      const W = cv.clientWidth, span0 = this.view[1] - this.view[0];
-      const k = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1;          // lines/pages -> pixels
+      const k = e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1;
       const dx = e.deltaX * k, dy = e.deltaY * k;
-      // touchpad: many small, often fractional steps; mouse wheel: big whole steps (100/120)
       const mouseWheel = Math.abs(dy) >= 50 && Number.isInteger(e.deltaY) && Math.abs(dx) < 1;
-      if (!mouseWheel && Math.abs(dx) > Math.abs(dy)) {                         // sideways swipe = move
-        this.zoomAt(span0, this.view[0] + (dx / W) * span0, 0);
+      if (!mouseWheel && Math.abs(dx) > Math.abs(dy)) {               // sideways swipe = move time
+        this.dragging = true;
+        scrubTo(this.cur() + (dx / W()) * this.span);
+        clearTimeout(wheelCommit);
+        wheelCommit = setTimeout(() => { this.dragging = false; this.seek(this.live ? now() : this.t); }, 350);
         return;
       }
-      const coef = mouseWheel ? 0.0025 : (e.ctrlKey ? 0.004 : 0.0006);          // ctrlKey = pinch on touchpad
-      const factor = Math.exp(Math.max(-100, Math.min(100, dy)) * coef);
-      const span = Math.max(300, Math.min(86400, span0 * factor));
-      this.zoomAt(span, this.xToTime(e.offsetX), e.offsetX / W);
+      const coef = mouseWheel ? 0.0025 : (e.ctrlKey ? 0.004 : 0.0006);
+      this.setSpan(this.span * Math.exp(Math.max(-100, Math.min(100, dy)) * coef));
     }, { passive: false });
     for (const v of this.vids) {
       v.addEventListener("timeupdate", () => { if (v === this.vids[this.idx]) this.onVideoTime(); });
@@ -246,11 +271,11 @@ const Video = {
     });
     // playback clock for the wall and for picture mode
     this.clock = setInterval(() => this.tick(0.25), 250);
-    setInterval(() => { if (this.active && this.day + 86400 > now()) this.reload(); }, 30000);
+    setInterval(() => { if (this.active && !hidden() && now() - this.cur() < this.span) this.reload(); }, 30000);
   },
 
   refreshCameras() { if (this.active && this.mode === "wall") this.renderWall(); },
-  activate() { this.active = true; document.body.classList.toggle("mode-wall", this.mode === "wall"); document.body.classList.toggle("mode-single", this.mode === "single"); if (this.mode === "wall") this.renderWall(); else this.renderSingle(); this.reload(); },
+  activate() { this.active = true; document.body.classList.toggle("mode-wall", this.mode === "wall"); document.body.classList.toggle("mode-single", this.mode === "single"); if (this.mode === "wall") this.renderWall(); else this.renderSingle(); this.reload(); this.resize(); },
   deactivate() { if (this.mode === "single") { this.toWall(); if (history.state && history.state.nvrSingle) history.replaceState(null, "", location.hash); } this.active = false; this.gen++; this.stopSingle(); $("#wall").innerHTML = ""; },
 
   cur() { return this.live ? now() : this.t; },
@@ -292,10 +317,8 @@ const Video = {
   },
   async openAt(camId, t) {
     show("video");
-    const d = localMidnight(t);
-    if (d !== this.day) this.setDay(d, true);
+    this.span = 3600;
     this.openCam(camId, t);
-    this.zoom(3600, t);
     this.setPlaying(true);
   },
 
@@ -303,9 +326,7 @@ const Video = {
   renderWall() {
     const gen = ++this.gen;
     const wall = $("#wall"); wall.innerHTML = "";
-    const cols = +$("#v-cols").value || Math.min(4, Math.ceil(Math.sqrt(CAMERAS.length || 1)));
-    wall.style.setProperty("--cols", cols);
-    if (+$("#v-cols").value) wall.style.setProperty("--mcols", Math.min(cols, 2)); else wall.style.removeProperty("--mcols");
+    wall.style.setProperty("--cols", Math.min(4, Math.ceil(Math.sqrt(CAMERAS.length || 1))));
     if (!CAMERAS.length) { wall.append(el("div", { class: "muted" }, "Ingen kameraer – tilføj dem på siden Kameraer.")); return; }
     for (const c of CAMERAS) {
       const img = el("img", { alt: "" });
@@ -339,7 +360,7 @@ const Video = {
       img.parentElement.dataset.shown = ok && !live ? shown : "";
       if (!live && ok !== undefined) this.loading = false;   // something (picture or "no recording") is on screen
       if (ok) { lastOk = Date.now(); msg.textContent = ""; msg.style.display = "none"; img.style.opacity = 1; img.style.visibility = ""; age.textContent = live ? "" : fmtTime(shown || t); }
-      else if (!live) { msg.textContent = "ingen optagelse på dette tidspunkt"; msg.style.display = ""; img.style.opacity = .15; age.textContent = ""; }
+      else if (!live) { msg.textContent = "ingen optagelse på dette tidspunkt"; msg.style.display = ""; img.style.visibility = "hidden"; age.textContent = ""; }
       else if (Date.now() - lastOk > 20000) { msg.textContent = c.recorder && c.check && !c.check.ok ? `ingen forbindelse: ${c.check.error}` : "ingen forbindelse – prøver igen"; msg.style.display = ""; img.style.opacity = .3; }
       await sleep(live ? (ok ? 2000 : 6000) : 900);
     }
@@ -398,10 +419,9 @@ const Video = {
     this.reload();
   },
   updateTitle() {
-    const name = this.sel ? camName(this.sel) : null;
-    $("#v-title").textContent = this.mode === "single" ? camName(this.cam) : name ? `Valgt: ${name}` : "Alle kameraer";
-    $("#v-all").classList.toggle("hidden", !(this.mode === "wall" && this.sel));
-    $("#tl-label").textContent = name ? `Tidslinje og hændelser – ${name}` : "Tidslinje og hændelser – alle kameraer";
+    const name = this.mode === "single" ? camName(this.cam) : this.sel ? camName(this.sel) : null;
+    $("#v-title").textContent = this.mode === "single" ? camName(this.cam) : "";
+    $("#v-evtitle").textContent = name ? `Hændelser – ${name}` : "Hændelser – alle kameraer";
   },
 
   /* ---- single camera ---- */
@@ -526,22 +546,19 @@ const Video = {
   tick(dt) {
     if (!this.active || hidden()) return;
     const videoDriven = this.mode === "single" && !this.frameMode && !this.live;
-    if (!this.live && this.playing && !videoDriven && !this.loading) {
+    if (!this.live && this.playing && !videoDriven && !this.loading && !this.dragging) {
       this.t += dt * this.rate;
       if (this.t >= now() - 3) { this.goLive(); return; }
       if (this.mode === "single") this.seg = this.segAt(this.t);
     }
-    if (this.live || (this.playing && !videoDriven)) { this.updateTime(); this.draw(); }
+    if (this.live || (this.playing && !videoDriven)) this.draw();
   },
   seek(t, autoplay) {
     if (t >= now() - 3) { this.goLive(); return; }
-    const d = localMidnight(t);
-    if (d !== this.day) { this.setDay(d, true); }
     const wasLive = this.live;
     this.live = false; this.t = t;
     if (autoplay) this.setPlaying(true);
-    if (t < this.view[0] || t > this.view[1]) this.zoom(this.view[1] - this.view[0], t);
-    this.updateBadges(); this.highlight();
+    this.updateBadges(); this.highlight(); this.ensureData();
     if (this.mode === "wall") { this.loading = true; if (wasLive) this.renderWall(); this.draw(); this.updateTime(); return; }
     // single camera
     if (wasLive) { $("#v-live").innerHTML = ""; this.gen++; }
@@ -554,8 +571,7 @@ const Video = {
   goLive() {
     const was = this.live;
     this.live = true; this.playing = false; this.setPlaying(false);
-    if (this.day !== localMidnight(now())) this.setDay(localMidnight(now()), true);
-    this.updateBadges();
+    this.updateBadges(); this.ensureData();
     if (!was || this.mode === "single") { if (this.mode === "wall") this.renderWall(); else this.renderSingle(); }
     this.draw(); this.updateTime();
   },
@@ -578,36 +594,41 @@ const Video = {
     b.className = "v-badge" + (this.live ? " live" : "");
     b.textContent = this.live ? "● LIVE" : "OPTAGELSE";
   },
-  updateTime() { const t = this.cur(); $("#v-time").textContent = `${this.live ? "LIVE  " : ""}${fmtDate(t)}  ${fmtTime(t)}`; },
+  updateTime() { this.draw(); },
 
   /* ---- data + timeline ---- */
-  setDay(d, keepTime) {
-    this.day = d; $("#v-date").value = dateInputValue(d);
-    this.view = [d, d + 86400]; $("#v-zoom").value = "86400";
-    if (!keepTime && d !== localMidnight(now())) { this.live = false; this.t = d + 12 * 3600; this.playing = false; this.setPlaying(false); this.updateBadges(); if (this.mode === "wall") this.renderWall(); else this.renderSingle(); }
-    this.reload();
+  /* the data window follows the playhead: at least ±12 h, more when zoomed out */
+  ensureData() {
+    const c = this.cur(), half = Math.max(this.span / 2, 12 * 3600);
+    if (c - this.span / 2 < this.loaded[0] || c + this.span / 2 > this.loaded[1] || c - 6 * 3600 < this.loaded[0]) this.reload();
   },
-  shiftDay(n) { const dt = new Date(this.day * 1000); dt.setDate(dt.getDate() + n); this.setDay(dt.getTime() / 1000); },
   async reload() {
-    const a = this.day - 3600, b = this.day + 86400 + 3600;
+    const c = this.cur(), half = Math.max(this.span / 2, 12 * 3600) + 2 * 3600;
+    const a = c - half, b = c + half;
     const cam = this.mode === "single" ? this.cam : this.sel;
+    const seq = (this._seq = (this._seq || 0) + 1);
+    let segs = [], cover = [], events;
     if (cam) {
-      [this.segs, this.events] = await Promise.all([
+      [segs, events] = await Promise.all([
         api("api/segments", { camera: cam, start: a, end: b }),
-        api("api/events", { camera: cam, start: this.day, end: this.day + 86400, limit: 2000 })]);
+        api("api/events", { camera: cam, start: a, end: b, limit: 3000 })]);
     } else {
-      this.segs = [];
-      [this.cover, this.events] = await Promise.all([
+      [cover, events] = await Promise.all([
         api("api/coverage", { start: a, end: b }),
-        api("api/events", { start: this.day, end: this.day + 86400, limit: 2000 })]);
+        api("api/events", { start: a, end: b, limit: 3000 })]);
     }
-    this.events.sort((x, y) => x.start - y.start);
-    this.renderEvents(); this.resize();
+    if (seq !== this._seq) return;                     // a newer reload won
+    this.segs = segs; this.cover = cover; this.loaded = [a, b];
+    this.events = events.sort((x, y) => x.start - y.start);
+    this.renderEvents(); this.draw();
   },
   renderEvents() {
     const list = $("#v-evlist"); list.innerHTML = "";
     $("#v-evcount").textContent = `(${this.events.length})`;
+    let lastDay = null;
     for (const ev of [...this.events].reverse()) {
+      const day = new Date(ev.start * 1000).toDateString();
+      if (day !== lastDay) { list.append(el("div", { class: "muted evday" }, fmtDate(ev.start))); lastDay = day; }
       const img = ev.snapshot ? el("img", { src: "rec/" + ev.snapshot, loading: "lazy" }) : el("div", { class: "noimg" });
       const row = el("div", { class: "evrow", onclick: () => this.seek(ev.start - 3, true) }, img,
         el("div", {}, el("div", {}, el("span", { class: "badge", style: `background:${labelColor(ev.label)}` }, ev.label)),
@@ -616,59 +637,83 @@ const Video = {
       row.dataset.start = ev.start;
       list.append(row);
     }
+    this.updateTitle();
   },
   highlight() {
     const t = this.cur();
-    for (const r of $("#v-evlist").children) {
+    for (const r of $("#v-evlist").querySelectorAll(".evrow")) {
       const ev = this.events.find((e) => e.start == r.dataset.start);
       r.classList.toggle("current", !this.live && !!ev && t >= ev.start - 5 && t <= (ev.end || ev.start) + 5);
     }
   },
-  /* zoom keeping time t at the same place (fraction f of the width) under the mouse */
-  zoomAt(span, t, f) {
-    let a = t - span * f;
-    a = Math.max(this.day - 3600, Math.min(a, this.day + 86400 + 3600 - span));
-    this.view = [a, a + span];
-    const opt = [...$("#v-zoom").options].map((o) => +o.value).reduce((p, v) => Math.abs(v - span) < Math.abs(p - span) ? v : p);
-    $("#v-zoom").value = String(opt);
+  setSpan(span) {
+    this.span = Math.max(120, Math.min(3 * 86400, span));
+    this.ensureData(); this.draw();
+  },
+  resize() {
+    const cv = $("#timeline");
+    cv.width = (cv.clientWidth || 800) * devicePixelRatio; cv.height = (cv.clientHeight || 58) * devicePixelRatio;
     this.draw();
   },
-  zoom(span, center) {
-    const c = center ?? this.cur();
-    let a = c - span / 2;
-    a = Math.max(this.day - 3600, Math.min(a, this.day + 86400 + 3600 - span));
-    this.view = [a, a + span];
-    const opt = [...$("#v-zoom").options].map((o) => +o.value).reduce((p, v) => Math.abs(v - span) < Math.abs(p - span) ? v : p);
-    $("#v-zoom").value = String(opt);
-    this.draw();
-  },
-  resize() { const cv = $("#timeline"); const w = cv.clientWidth || 800; cv.width = w * devicePixelRatio; cv.height = 70 * devicePixelRatio; this.draw(); },
-  xToTime(x) { return this.view[0] + (x / $("#timeline").clientWidth) * (this.view[1] - this.view[0]); },
+  xToTime(x) { return this.cur() - this.span / 2 + (x / $("#timeline").clientWidth) * this.span; },
   draw() {
     const cv = $("#timeline"); if (!cv.clientWidth) return;
-    const ctx = cv.getContext("2d"), W = cv.clientWidth, H = 70, r = devicePixelRatio;
-    ctx.setTransform(r, 0, 0, r, 0, 0); ctx.clearRect(0, 0, W, H);
-    const [a, b] = this.view, span = b - a, X = (t) => ((t - a) / span) * W;
-    const step = span > 43200 ? 3600 : span > 10800 ? 1800 : span > 3600 ? 600 : span > 1200 ? 300 : 60;
-    ctx.fillStyle = cssVar("var(--muted)"); ctx.font = "11px system-ui"; ctx.strokeStyle = cssVar("var(--line)");
-    const labelEvery = [1, 2, 3, 4, 6, 12, 24].find((k) => (k * step / span) * W >= 46) || 24;
-    for (let t = Math.ceil(a / step) * step; t <= b; t += step) {
-      const x = Math.round(X(t)) + 0.5; ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H - 16); ctx.stroke();
-      const d = new Date(t * 1000);
-      if (Math.round((d.getHours() * 3600 + d.getMinutes() * 60) / step) % labelEvery) continue;
-      ctx.fillText(`${pad(d.getHours())}:${pad(d.getMinutes())}`, x + 2, H - 4);
+    if (cv.width !== Math.round(cv.clientWidth * devicePixelRatio) || cv.height !== Math.round(cv.clientHeight * devicePixelRatio)) {
+      cv.width = Math.round(cv.clientWidth * devicePixelRatio); cv.height = Math.round(cv.clientHeight * devicePixelRatio);
     }
+    const ctx = cv.getContext("2d"), W = cv.clientWidth, H = cv.clientHeight, r = devicePixelRatio;
+    ctx.setTransform(r, 0, 0, r, 0, 0); ctx.clearRect(0, 0, W, H);
+    const c = this.cur(), span = this.span, a = c - span / 2, b = c + span / 2, X = (t) => ((t - a) / span) * W;
+    const barTop = 19, barH = Math.max(14, H - 36), labelY = H - 4, n = now();
+    ctx.font = "11px system-ui";
+    // future (nothing recorded yet)
+    if (n < b) { ctx.fillStyle = "rgba(255,255,255,.04)"; ctx.fillRect(X(n), barTop, W - X(n), barH); }
+    // recorded periods (grey) with events on top in the same row
     ctx.fillStyle = cssVar("var(--rec)");
     const rec = (this.mode === "single" || this.sel) ? this.segs.map((s) => [s.start, s.end]) : this.cover;
-    for (const [s, e] of rec) { if (e < a || s > b) continue; ctx.fillRect(X(s), 8, Math.max(1, X(e) - X(s) + 0.5), 22); }
+    for (const [s, e] of rec) { if (e < a || s > b) continue; ctx.fillRect(X(s), barTop, Math.max(1, X(e) - X(s) + 0.5), barH); }
     for (const ev of this.events) {
-      const e = ev.end || now(); if (e < a || ev.start > b) continue;
-      ctx.fillStyle = cssVar(labelColor(ev.label)); ctx.fillRect(X(ev.start), 32, Math.max(3, X(e) - X(ev.start)), 18);
+      const e = ev.end || n; if (e < a || ev.start > b) continue;
+      ctx.fillStyle = cssVar(labelColor(ev.label));
+      ctx.fillRect(X(ev.start), barTop + 3, Math.max(3, X(e) - X(ev.start)), barH - 6);
     }
-    const n = now();
-    if (n > a && n < b) { ctx.fillStyle = "#ef4444aa"; ctx.fillRect(X(n), 0, 1, H - 16); }
-    if (this.hover != null) { ctx.fillStyle = "#ffffff88"; ctx.fillRect(X(this.hover), 0, 1, H - 16); ctx.fillStyle = "#fff"; ctx.fillText(fmtTime(this.hover), Math.min(X(this.hover) + 4, W - 54), 12); }
-    if (!this.live && this.t >= a && this.t <= b) { ctx.fillStyle = cssVar("var(--accent)"); ctx.fillRect(X(this.t) - 1, 0, 2, H - 16); }
+    // ticks + labels; the 12:00 tick shows the date instead of the time
+    const steps = [60, 300, 600, 900, 1800, 3600, 7200, 10800, 21600, 43200];
+    const step = steps.find((st) => (st / span) * W >= 8) || 43200;
+    const labelEvery = [1, 2, 3, 4, 6, 12, 24, 48].find((k) => (k * step / span) * W >= 52) || 48;
+    ctx.strokeStyle = cssVar("var(--line)"); ctx.textAlign = "center";
+    const tzOff = (t) => new Date(t * 1000).getTimezoneOffset() * 60;
+    for (let t = Math.ceil((a - tzOff(a)) / step) * step + tzOff(a); t <= b; t += step) {
+      const x = Math.round(X(t)) + 0.5, d = new Date(t * 1000);
+      const secOfDay = d.getHours() * 3600 + d.getMinutes() * 60;
+      const noon = secOfDay === 43200;
+      ctx.beginPath(); ctx.moveTo(x, barTop + barH); ctx.lineTo(x, barTop + barH + (noon ? 6 : 3)); ctx.stroke();
+      if (noon) {
+        ctx.fillStyle = "#cbd5e1"; ctx.font = "bold 11px system-ui";
+        ctx.fillText(d.toLocaleDateString("da-DK", { weekday: "short", day: "numeric", month: "numeric" }), x, labelY);
+        ctx.font = "11px system-ui";
+      } else if (Math.round(secOfDay / step) % labelEvery === 0) {
+        // keep clear of a nearby date label
+        const nextNoon = new Date(t * 1000); nextNoon.setHours(12, 0, 0, 0);
+        if (Math.abs(X(nextNoon.getTime() / 1000) - x) < 44) continue;
+        ctx.fillStyle = cssVar("var(--muted)");
+        ctx.fillText(`${pad(d.getHours())}:${pad(d.getMinutes())}`, x, labelY);
+      }
+    }
+    // hover
+    if (this.hover != null && !this.dragging) {
+      const hx = X(this.hover);
+      ctx.fillStyle = "#ffffff66"; ctx.fillRect(hx, barTop, 1, barH);
+    }
+    // playhead in the middle (red when live) with date + time above it
+    const px = Math.round(W / 2);
+    ctx.fillStyle = this.live ? "#ef4444" : cssVar("var(--accent)");
+    ctx.fillRect(px - 1, barTop - 2, 2, barH + 4);
+    ctx.beginPath(); ctx.moveTo(px - 5, barTop - 4); ctx.lineTo(px + 5, barTop - 4); ctx.lineTo(px, barTop + 2); ctx.fill();
+    const label = (this.live ? "● LIVE  " : "") + `${fmtDate(c)}  ${fmtTime(c)}` +
+      (this.hover != null && !this.dragging ? `     → ${fmtTime(this.hover)}` : "");
+    ctx.font = "bold 12px system-ui"; ctx.fillText(label, px, 12);
+    ctx.textAlign = "start";
   },
 };
 

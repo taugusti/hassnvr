@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.6.0 – UI cleanup
+- Timeline: the playhead ("now playing") stays in the middle and everything moves under it; zoom (wheel, touchpad, pinch) is around the playhead; drag to move in time, click/tap to jump. In live the playhead is "live" (red). Date + time are shown above the playhead.
+- Recorded periods and events share one row (grey before/after an event). The date is written at every 12:00 instead of a separate date picker; the data window follows the playhead across days.
+- Removed: the info bar above the wall (selected/date/columns), the text + zoom row above the timeline, the time field in the button row.
+- Enlarged camera: "←" and the camera name on one line; Live sits in the button row. Phone in landscape: video fills the screen with buttons and timeline still visible (header and event list hidden); browser pinch-zoom still works.
+- Phones: menu on one line, wall in 2 columns, buttons and timeline stay docked at the bottom while scrolling. Event list shows day headings and a title for the selected camera.
+
 ## 0.5.2
 - Fix: enlarged live camera showed nothing. go2rtc's `<video-stream>` player is replaced by a small built-in MSE player for go2rtc's websocket (also supports iPhone's ManagedMediaSource). The server side was fine (Gårdhave's H.264 stream delivered video after ~5 s). Falls back to pictures with the reason if video can't start within 15 s.
 - The live player is closed when the camera is closed or the page is hidden.

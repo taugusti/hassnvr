@@ -21,18 +21,9 @@
 <main>
   <!-- VIDEO (wall + single camera, live + recordings) -->
   <section id="view-video" class="view active">
-    <div class="toolbar vbar">
-      <button id="v-back" class="hidden" title="Tilbage til videovæggen (Esc)">← Videovæg</button>
-      <strong id="v-title">Alle kameraer</strong>
-      <button id="v-all" class="hidden" title="Hændelser og tidslinje for alle kameraer (Esc)">Vis alle</button>
-      <span class="muted wall-only hint">Klik: vælg kamera · dobbeltklik / ⤢: stort billede</span>
-      <span class="sep"></span>
-      <button id="v-prevday" title="Forrige dag">◀</button>
-      <input type="date" id="v-date">
-      <button id="v-nextday" title="Næste dag">▶</button>
-      <label class="wall-only">Kolonner
-        <select id="v-cols"><option value="0">Auto</option><option>1</option><option>2</option><option>3</option><option>4</option></select>
-      </label>
+    <div class="vbar single-only">
+      <button id="v-back" title="Tilbage til videovæggen (Esc)">←</button>
+      <strong id="v-title"></strong>
     </div>
     <div class="v-layout">
       <div class="v-main">
@@ -47,6 +38,7 @@
             <div id="v-badge" class="v-badge"></div>
           </div>
         </div>
+        <div class="v-dock">
         <div class="controls">
           <button id="v-prevev" title="Forrige hændelse (PgUp)">⏮</button>
           <button id="v-rew" title="-10 s (←)">−10s</button>
@@ -60,22 +52,13 @@
           <button id="v-golive" class="live-btn" title="Gå til live">● Live</button>
           <button id="v-mute" class="single-only" title="Lyd">🔇</button>
           <button id="v-download" class="single-only" title="Hent dette klip">⬇</button>
-          <span id="v-time" class="pb-time">--:--:--</span>
         </div>
-        <div class="tl-head">
-          <span id="tl-label" class="muted">Tidslinje – alle kameraer</span>
-          <label>Zoom
-            <select id="v-zoom">
-              <option value="86400">24 t</option><option value="21600">6 t</option>
-              <option value="3600">1 t</option><option value="900">15 min</option>
-            </select>
-          </label>
+        <canvas id="timeline" height="58"></canvas>
         </div>
-        <canvas id="timeline" height="70"></canvas>
         <div class="legend" id="legend"></div>
       </div>
       <aside class="pb-events">
-        <h3>Hændelser <span id="v-evcount" class="muted"></span></h3>
+        <h3><span id="v-evtitle">Hændelser</span> <span id="v-evcount" class="muted"></span></h3>
         <div id="v-evlist"></div>
       </aside>
     </div>
