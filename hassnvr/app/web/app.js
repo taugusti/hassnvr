@@ -45,7 +45,6 @@ function show(view) {
   document.querySelectorAll(".view").forEach((v) => v.classList.toggle("active", v.id === "view-" + view));
   if (view === "video") Video.activate(); else Video.deactivate();
   if (view === "events") Events.load();
-  if (view === "status") Status.load();
   if (view === "cameras") Cams.load();
   history.replaceState(null, "", "#" + view);
 }
@@ -822,11 +821,13 @@ const Cams = {
         el("div", { class: "meta" }, el("strong", {}, c.name || c.host || c.url),
           el("div", { class: "sub" }, [c.name ? c.host : "", c.type || "RTSP", { continuous: "optager hele tiden", events: "optager ved hændelser", off: "optager ikke" }[c.record || "continuous"]].filter(Boolean).join(" · ")),
           el("div", {}, state),
-          st && st.stream && st.stream.main ? el("div", { class: "sub", html: streamHtml(st.stream) }) : ""));
+          st && st.stream && st.stream.main ? el("div", { class: "sub", html: streamHtml(st.stream) }) : "",
+          el("div", { class: "sub rec", html: Status.recHtml(st) })));
       card.dataset.id = c.id;
       box.append(card);
     }
     this.startRefresh();
+    Status.summary();
   },
   startRefresh() {
     clearInterval(this.timer);
@@ -847,8 +848,10 @@ const Cams = {
     const live = await api("api/cameras").catch(() => null);
     if (!live) return;
     CAMERAS = live;
+    Status.summary();
     for (const card of document.querySelectorAll(".camcard")) {
       const st = live.find((x) => x.id === card.dataset.id);
+      const rec = card.querySelector(".rec"); if (rec) rec.innerHTML = Status.recHtml(st);
       const hadPic = !!card.querySelector("img");
       const ok = st && st.check && st.check.ok;
       if (st && st.check && (!!ok !== hadPic)) { await this.load(); return; }  // status changed: redraw
@@ -995,44 +998,38 @@ function streamHtml(st) {
     (bad ? `<br><span class="bad">⚠ ${st.advice.join("; ")}</span>` : "");
 }
 
+/* system summary at the top of Indstillinger: storage, HA events, stream measurement */
 const Status = {
-  async load() {
-    const [st, cams] = await Promise.all([api("api/status"), api("api/cameras")]);
-    CAMERAS = cams;
+  async summary() {
+    const st = await api("api/status").catch(() => null);
+    const box = $("#sys-summary"); if (!st || !box) return;
     const d = st.disk;
-    const days = cams.reduce((m, c) => c.first ? Math.min(m, c.first) : m, Infinity);
-    const html = [];
-    html.push(`<div class="card"><strong>Lager</strong> ${st.storage} – ${d.ok ? `<span class="ok">OK</span>` : `<span class="bad">IKKE TILGÆNGELIGT</span>`}<br>
-      ${fmtBytes(d.used)} af ${fmtBytes(d.total)} brugt (${d.percent} %), ${fmtBytes(d.free)} fri.
-      Slettes ved ${st.max_disk_percent} % eller efter ${st.retention_days} dage.
-      ${isFinite(days) ? `Ældste optagelse: ${new Date(days * 1000).toLocaleString("da-DK")}` : ""}
-      <div class="bar"><div style="width:${d.percent}%"></div></div></div>`);
-    html.push(`<div class="card"><strong>Home Assistant-hændelser</strong> ${st.events.connected ? `<span class="ok">forbundet</span>` : `<span class="bad">ikke forbundet</span>`}
-      – ${st.events.entities.length} entiteter${st.events.last_error ? ` – ${st.events.last_error}` : ""}</div>`);
-    html.push(`<div class="card"><strong>Billedrate og nøglebilleder</strong> måles automatisk hver 6. time.
-      <button id="st-measure" class="btn">Mål nu</button> <span id="st-mstate" class="muted"></span></div>`);
-    html.push(`<table><tr><th>Kamera</th><th>Forbindelse</th><th>Stream</th><th>Optager</th><th>Seneste segment</th><th>Gemt</th><th>Fejl</th></tr>`);
-    for (const c of cams) {
-      const r = c.recorder;
-      const age = c.last ? Date.now() / 1000 - c.last : null;
-      const ok = r.state === "recording" && age != null && age < 300;
-      const k = c.check;
-      const conn = !k ? `<span class="muted">tester…</span>` : k.ok
-        ? `<span class="ok">✅ ${k.codec.toUpperCase()} ${k.width}×${k.height}</span>${k.sub && !k.sub.ok ? `<br><span class="bad">substream: ${k.sub.error}</span>` : ""}`
-        : `<span class="bad">❌ ${k.error}</span>`;
-      html.push(`<tr><td>${c.name}<br><span class="muted">${c.host} · ${c.record}</span></td><td>${conn}</td><td>${streamHtml(c.stream)}</td>
-        <td class="${r.state === "off" ? "muted" : ok ? "ok" : "bad"}">${r.state}${r.restarts ? ` (${r.restarts} genstarter)` : ""}${r.cached_segments > 1 ? `<br>${r.cached_segments} i cache` : ""}</td>
-        <td>${c.last ? new Date(c.last * 1000).toLocaleString("da-DK") : "–"}</td>
-        <td>${fmtBytes(c.bytes)}<br><span class="muted">${c.segments} segmenter</span></td>
-        <td class="muted">${r.last_error || ""}</td></tr>`);
-    }
-    html.push(`</table><p class="muted">hassnvr ${st.version}</p>`);
-    $("#status").innerHTML = html.join("");
+    const days = CAMERAS.reduce((m, c) => c.first ? Math.min(m, c.first) : m, Infinity);
+    box.innerHTML = `
+      <div class="sys-item"><strong>Lager</strong> ${d.ok ? `<span class="ok">OK</span>` : `<span class="bad">IKKE TILGÆNGELIGT</span>`}
+        ${fmtBytes(d.used)} af ${fmtBytes(d.total)} (${d.percent} %)<div class="bar"><div style="width:${d.percent}%"></div></div>
+        <span class="muted">Slettes ved ${st.max_disk_percent} % eller efter ${st.retention_days} dage${isFinite(days) ? ` · ældste ${new Date(days * 1000).toLocaleDateString("da-DK")}` : ""}</span></div>
+      <div class="sys-item"><strong>Hændelser fra HA</strong> ${st.events.connected ? `<span class="ok">forbundet</span>` : `<span class="bad">ikke forbundet</span>`}
+        <br><span class="muted">${st.events.entities.length} entiteter${st.events.last_error ? ` – ${st.events.last_error}` : ""}</span></div>
+      <div class="sys-item"><strong>Billedrate / nøglebilleder</strong> <button id="st-measure">Mål nu</button>
+        <br><span id="st-mstate" class="muted">måles automatisk hver 6. time</span></div>
+      <div class="sys-item muted">hassnvr ${st.version}</div>`;
     $("#st-measure").onclick = async () => {
       await fetch("api/streaminfo", { method: "POST" }).catch(() => {});
       $("#st-mstate").textContent = "måler – tager ca. 30 sekunder…";
-      setTimeout(() => { if (!$("#status").hidden) this.load(); }, 35000);
+      setTimeout(() => { if ($("#view-cameras").classList.contains("active")) Cams.load(); }, 35000);
     };
+  },
+  /* recording state of one camera, for its card */
+  recHtml(c) {
+    if (!c) return "";
+    const r = c.recorder || {};
+    const age = c.last ? Date.now() / 1000 - c.last : null;
+    const label = { recording: "optager", starting: "starter", error: "fejl", off: "optager ikke" }[r.state] || r.state || "";
+    const bad = r.state === "error";
+    return (r.state === "off" ? "" : `<span class="${bad ? "bad" : "muted"}">${label}${r.restarts ? ` (${r.restarts} genstarter)` : ""}</span> · `) +
+      `<span class="muted">${c.segments} segmenter, ${fmtBytes(c.bytes)}${c.last ? ` · seneste ${age < 86400 ? fmtTime(c.last) : new Date(c.last * 1000).toLocaleDateString("da-DK")}` : ""}</span>` +
+      (r.last_error ? `<br><span class="bad">${r.last_error}</span>` : "");
   },
 };
 
@@ -1044,6 +1041,7 @@ const Status = {
   Cams.init();
   let view = (location.hash || "#video").slice(1);
   if (["live", "playback"].includes(view)) view = "video";
-  if (!["video", "events", "cameras", "status"].includes(view)) view = "video";
+  if (view === "status") view = "cameras";             // Status is now part of Indstillinger
+  if (!["video", "events", "cameras"].includes(view)) view = "video";
   show(view === "video" && !CAMERAS.length ? "cameras" : view);
 })();

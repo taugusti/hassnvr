@@ -209,3 +209,10 @@ body.mode-wall .vbar { display: none; }
 }
 
 .v-layout { grid-template-columns: 1fr !important; }
+
+/* system summary on Indstillinger */
+.sys-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px; margin-bottom: 10px; }
+.sys-item { background: var(--panel); border-radius: 6px; padding: 8px 10px; font-size: 13px; line-height: 1.5; }
+.sys-item .bar { margin: 4px 0; }
+.sys-item button { padding: 2px 8px; margin-left: 6px; }
+.camcard .sub { font-size: 12px; }

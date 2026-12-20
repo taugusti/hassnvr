@@ -12,8 +12,7 @@
   <nav>
     <button data-view="video" class="active">Video</button>
     <button data-view="events">Hændelser</button>
-    <button data-view="cameras">Kameraer</button>
-    <button data-view="status">Status</button>
+    <button data-view="cameras">Indstillinger</button>
   </nav>
   <div id="clock"></div>
 </header>
@@ -76,6 +75,7 @@
 
   <!-- CAMERAS -->
   <section id="view-cameras" class="view">
+    <div id="sys-summary" class="sys-summary"></div>
     <div class="toolbar">
       <button id="cam-add" class="primary">+ Tilføj kamera</button>
       <span class="muted">Klik på et kamera for at rette det. "Gem" tester kameraet og viser et billede – ændringer gælder med det samme.</span>
@@ -121,10 +121,6 @@
     </div>
   </section>
 
-  <!-- STATUS -->
-  <section id="view-status" class="view">
-    <div id="status"></div>
-  </section>
 </main>
 
 <script src="static/app.js?v={{VERSION}}"></script>

@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.8.0
+- "Kameraer" and "Status" merged into one tab, **Indstillinger**: storage, HA events and "Mål nu" at the top; each camera card also shows recording state, stored segments/size, latest recording and errors. Old #status links open Indstillinger.
+
 ## 0.7.0
 - Smoother video wall: up to 10 pictures per second per camera on PC, 6 on phones. Flow control: the server sends the next picture only when the browser has shown the previous one, so a slow phone or link gets fewer pictures instead of delay.
 - New: frame rate, key-frame interval and bitrate of each camera's main and substream are measured (via go2rtc, no extra camera connection) at start, every 6 h and with "Mål nu" on the Status page. Shown on Status and on the camera cards, with a warning when they deviate from the recommendation (10 fps, Indkørsel 15 fps, key frame every 1–2 s).
