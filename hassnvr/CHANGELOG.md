@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.1
+- Double-click (or ⤢) on a camera on the wall opens it straight in full screen; Esc / ← goes back to the wall. ⛶ leaves full screen but keeps the camera enlarged.
+- Phones: full screen turns the picture to landscape where the browser allows it (Android Chrome); the screen orientation is released again afterwards.
+
 ## 0.9.0
 - PC: an enlarged camera gets much more room – menu hidden, back button and name on the picture, legend hidden (video ~650 → ~790 px high in a 900 px window).
 - Full screen (⛶ or F): picture fills the screen, controls and timeline float at the bottom and hide after 3 s without mouse movement.

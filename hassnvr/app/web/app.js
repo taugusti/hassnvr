@@ -261,7 +261,7 @@ const Video = {
     });
     // full screen for one camera: controls float on the picture and hide when the mouse rests
     if (!document.fullscreenEnabled) $("#v-full").remove();
-    else $("#v-full").onclick = () => this.fullscreen();
+    else $("#v-full").onclick = () => { this._fsFromWall = false; this.fullscreen(); };
     let idleT = null;
     const wake = () => {
       document.body.classList.remove("fs-idle"); clearTimeout(idleT);
@@ -271,6 +271,9 @@ const Video = {
     $("#view-video").addEventListener("touchstart", wake, { passive: true });
     document.addEventListener("fullscreenchange", () => {
       document.body.classList.toggle("fs", !!document.fullscreenElement);
+      if (!document.fullscreenElement && screen.orientation && screen.orientation.unlock) { try { screen.orientation.unlock(); } catch (e) {} }
+      // leaving full screen (Esc) after opening from the wall goes straight back to the wall
+      if (!document.fullscreenElement && this._fsFromWall && this.mode === "single") { this._fsFromWall = false; this.back(); }
       wake(); setTimeout(() => this.resize(), 100);
     });
     window.addEventListener("resize", () => this.resize());
@@ -302,6 +305,8 @@ const Video = {
     else this.toWall();
   },
   toWall() {
+    this._fsFromWall = false;
+    if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
     this.stopSingle();
     this.mode = "wall"; this.cam = null;
     document.body.classList.add("mode-wall"); document.body.classList.remove("mode-single");
@@ -351,10 +356,10 @@ const Video = {
       const age = el("div", { class: "age" });
       let tile;
       const startAt = () => { if (this.live) return null; const s = parseFloat(tile.dataset.shown); return isFinite(s) && s > 0 ? s : this.t; };
-      const max = el("button", { class: "maxbtn", title: "Vis stort (dobbeltklik)", onclick: (e) => { e.stopPropagation(); this.openCam(c.id, startAt()); } }, "⤢");
+      const max = el("button", { class: "maxbtn", title: "Vis stort (dobbeltklik)", onclick: (e) => { e.stopPropagation(); this.enterFull(); this.openCam(c.id, startAt()); } }, "⤢");
       tile = el("div", { class: "tile" + (this.sel === c.id ? " selected" : ""), title: `${c.name} – klik: vælg (hændelser og tidslinje for dette kamera) · dobbeltklik: stort billede`,
         onclick: () => this.select(this.sel === c.id ? null : c.id),
-        ondblclick: () => this.openCam(c.id, startAt()) },
+        ondblclick: () => { this.enterFull(); this.openCam(c.id, startAt()); } },
         img, msg, el("div", { class: "name" }, c.name), age, max);
       tile.dataset.id = c.id;
       wall.append(tile);
@@ -681,6 +686,18 @@ const Video = {
       const ev = this.events.find((e) => e.start == r.dataset.start);
       r.classList.toggle("current", !this.live && !!ev && t >= ev.start - 5 && t <= (ev.end || ev.start) + 5);
     }
+  },
+  /* opening a camera from the wall goes straight to full screen (must run inside the click) */
+  enterFull() {
+    if (!document.fullscreenEnabled || document.fullscreenElement) return;
+    this._fsFromWall = true;
+    $("#view-video").requestFullscreen()
+      .then(() => {
+        // phones: turn to landscape (works where the browser allows it in full screen, e.g. Android Chrome)
+        if (matchMedia("(pointer: coarse)").matches && screen.orientation && screen.orientation.lock)
+          screen.orientation.lock("landscape").catch(() => {});
+      })
+      .catch(() => { this._fsFromWall = false; });   // e.g. not allowed in an app: normal enlarged view
   },
   fullscreen() {
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
