@@ -1144,8 +1144,7 @@ const Status = {
       <div class="sys-item"><strong>Lager</strong> ${d.ok ? `<span class="ok">OK</span>` : `<span class="bad">IKKE TILGÆNGELIGT</span>`}
         ${fmtBytes(d.used)} af ${fmtBytes(d.total)} (${d.percent} %)<div class="bar"><div style="width:${d.percent}%"></div></div>
         <span class="muted">Slettes ved ${st.max_disk_percent} % eller efter ${st.retention_days} dage${isFinite(days) ? ` · ældste ${new Date(days * 1000).toLocaleDateString("da-DK")}` : ""}</span></div>
-      <div class="sys-item"><strong>Hændelser fra HA</strong> ${st.events.connected ? `<span class="ok">forbundet</span>` : `<span class="bad">ikke forbundet</span>`}
-        <br><span class="muted">${st.events.entities.length} entiteter${st.events.last_error ? ` – ${st.events.last_error}` : ""}</span></div>`;
+      ${st.events.connected ? "" : `<div class="sys-item bad">⚠ NVR'en får ingen hændelser fra Home Assistant – optagelse ved hændelser virker ikke${st.events.last_error ? ` (${st.events.last_error})` : ""}</div>`}`;
     for (const r of box.querySelectorAll('input[name="uimode"]')) {
       r.checked = r.value === UI_MODE;
       r.onchange = () => setUiMode(r.value);

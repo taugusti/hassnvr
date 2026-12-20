@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.10.7
+- Indstillinger: the "Hændelser fra HA" card is gone; a red warning appears only if the connection to Home Assistant's events is lost.
+
 ## 0.10.6
 - Indstillinger: version number at the top, then "Visning for mig" as two radio buttons (Enkel / Avanceret, no description), storage and HA events. The frame-rate card and "Mål nu" are gone.
 - Frame rate / key frames are measured once when the add-on starts (no longer every 6 hours); a camera card only shows a ⚠ line if its settings deviate from the recommendation.
