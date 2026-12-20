@@ -785,7 +785,7 @@ const Video = {
     // ticks + labels on round local times; the step follows the zoom level
     const STEPS = [60, 300, 600, 900, 1800, 3600, 10800, 21600, 43200, 86400, 7 * 86400, 14 * 86400, 30 * 86400];
     const pxPer = (st) => (st / span) * W;
-    const labStep = STEPS.find((st) => pxPer(st) >= (st >= 86400 ? 46 : 58)) || STEPS[STEPS.length - 1];
+    const labStep = STEPS.find((st) => pxPer(st) >= (st >= 86400 ? 38 : 36)) || STEPS[STEPS.length - 1];   // as many as fit
     const minStep = [...STEPS].reverse().find((st) => st < labStep && labStep % st === 0 && pxPer(st) >= 8) || labStep;
     const ticks = (st) => {           // local-time aligned tick times in [a, b]
       const out = [];
@@ -824,13 +824,14 @@ const Video = {
     for (const t of ticks(labStep)) {
       const x = Math.round(X(t)) + 0.5, d = new Date(t * 1000);
       const midnight = d.getHours() === 0 && d.getMinutes() === 0;
-      let text = labStep >= 86400 ? shortDate(t) : midnight ? shortDate(t) : `${pad(d.getHours())}:${pad(d.getMinutes())}`;
-      if (firstLabel && labStep < 86400 && !midnight) text = `${shortDate(t)} ${text}`;   // date always visible
+      // the date is under the playhead, so time views show only times (also at midnight); day views show dates
+      // (at 12-hour steps "00:00" says nothing, so midnight shows the date there)
+      const text = labStep >= 86400 || (labStep >= 43200 && midnight) ? shortDate(t) : `${pad(d.getHours())}:${pad(d.getMinutes())}`;
       const w = ctx.measureText(text).width;
       if (Math.abs(x - px) < headW / 2 + w / 2 + 4 || x - w / 2 < 0 || x + w / 2 > W) continue;
       firstLabel = false;
       ctx.beginPath(); ctx.moveTo(x, barTop + barH); ctx.lineTo(x, barTop + barH + 6); ctx.stroke();
-      ctx.fillStyle = midnight || labStep >= 86400 ? "#cbd5e1" : cssVar("var(--muted)");
+      ctx.fillStyle = (midnight && labStep < 86400) ? "#cbd5e1" : cssVar("var(--muted)");   // midnight a little brighter
       ctx.fillText(text, x, labelY);
     }
     // hover

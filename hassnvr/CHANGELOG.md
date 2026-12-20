@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.10.3
+- Timeline: times only (also 00:00 at midnight) – the date is under the playhead; as many round times as fit (labels from ~36 px apart). Only at 12-hour steps midnight shows the date, and day steps show dates.
+
 ## 0.10.2
 - Simple mode: no automatic landscape (neither page turning nor screen lock) – the phone stays in portrait unless turned by hand.
 - Phone landscape: the picture uses what is left of the actually visible height, so buttons and timeline are always on screen.
