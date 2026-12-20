@@ -64,6 +64,62 @@ function loadInto(img, url, timeout = 15000) {
   });
 }
 
+/* Minimal MSE player for go2rtc's websocket API (replaces go2rtc's <video-stream> element) */
+const MSE = window.ManagedMediaSource || window.MediaSource;
+const CODECS = ["avc1.640029", "avc1.64002A", "avc1.640033", "hvc1.1.6.L153.B0", "mp4a.40.2", "mp4a.40.5", "opus"];
+class LivePlayer {
+  constructor(video, stream) {
+    this.video = video; this.stream = stream; this.queue = []; this.closed = false; this.gotData = false;
+    if (!MSE) { this.failed = "MSE mangler"; return; }
+    this.ms = new MSE();
+    if (window.ManagedMediaSource) video.disableRemotePlayback = true;
+    video.muted = true; video.playsInline = true;
+    video.src = URL.createObjectURL(this.ms);
+    this.ms.addEventListener("sourceopen", () => this.connect(), { once: true });
+  }
+  connect() {
+    if (this.closed) return;
+    const url = new URL("go2rtc/api/ws?src=" + encodeURIComponent(this.stream), location.href);
+    url.protocol = url.protocol.replace("http", "ws");
+    const ws = this.ws = new WebSocket(url); ws.binaryType = "arraybuffer";
+    ws.onopen = () => {
+      const ok = CODECS.filter((c) => { try { return MSE.isTypeSupported(`video/mp4; codecs="${c}"`); } catch (e) { return false; } });
+      ws.send(JSON.stringify({ type: "mse", value: ok.join(",") }));
+    };
+    ws.onmessage = (e) => {
+      if (typeof e.data === "string") {
+        const m = JSON.parse(e.data);
+        if (m.type === "mse") {
+          try { this.sb = this.ms.addSourceBuffer(m.value); this.sb.mode = "segments"; this.sb.addEventListener("updateend", () => this.pump()); }
+          catch (err) { this.failed = "codec: " + m.value; }
+        } else if (m.type === "error") this.failed = m.value;
+        return;
+      }
+      this.queue.push(e.data); this.pump();
+    };
+    ws.onclose = () => { if (!this.closed) this.failed = this.failed || "forbindelsen lukkede"; };
+  }
+  pump() {
+    const sb = this.sb, v = this.video;
+    if (!sb || sb.updating || !this.queue.length || this.closed) return;
+    try {
+      // keep the buffer short and stay close to live
+      if (v.buffered.length) {
+        const end = v.buffered.end(v.buffered.length - 1), start = v.buffered.start(0);
+        if (end - start > 20 && !sb.updating) { sb.remove(start, end - 10); return; }
+        if (end - v.currentTime > 2.5) v.currentTime = end - 0.4;
+      }
+      sb.appendBuffer(this.queue.shift());
+      if (!this.gotData) { this.gotData = true; v.play().catch(() => {}); }
+    } catch (err) { this.queue = []; }
+  }
+  close() {
+    this.closed = true;
+    try { this.ws && this.ws.close(); } catch (e) {}
+    try { this.video.pause(); this.video.removeAttribute("src"); this.video.load(); } catch (e) {}
+  }
+}
+
 /* can this browser play H.265 in MP4 / MSE? (most Chrome/Edge on Windows without HW support: no) */
 const HEVC_TYPE = 'video/mp4; codecs="hvc1.1.6.L153.B0"';
 const HEVC_OK = (() => {
@@ -184,7 +240,7 @@ const Video = {
       if (!this.active) return;
       if (hidden()) {
         this.gen++;                                   // stops all picture loops
-        if (this.mode === "single") { for (const v of this.vids) v.pause(); $("#v-live").innerHTML = ""; }
+        if (this.mode === "single") { for (const v of this.vids) v.pause(); if (this.player) { this.player.close(); this.player = null; } $("#v-live").innerHTML = ""; }
       } else if (this.mode === "wall") this.renderWall();
       else this.renderSingle();
     });
@@ -350,6 +406,7 @@ const Video = {
 
   /* ---- single camera ---- */
   stopSingle(keepPicture) {
+    if (this.player) { this.player.close(); this.player = null; }
     $("#v-live").innerHTML = "";
     for (const v of this.vids) { v.pause(); v.removeAttribute("src"); v.load(); v.classList.add("hidden"); }
     if (!keepPicture) $("#v-frame").classList.add("hidden");
@@ -369,21 +426,20 @@ const Video = {
     const c = this.camera(); if (!c) return;
     $("#v-msg").classList.add("hidden");
     if (!this.frameMode) {
-      const vs = document.createElement("video-stream");
-      vs.mode = "mse";
-      $("#v-live").append(vs);
-      vs.src = wsUrl(this.transcode ? c.h264 : c.main);
+      const v = document.createElement("video");
+      v.autoplay = true; v.muted = true; v.playsInline = true;
+      $("#v-live").append(v);
+      const player = new LivePlayer(v, this.transcode ? c.h264 : c.main);
+      this.player = player;
+      const t0 = Date.now(), limit = this.transcode ? 15000 : 8000;
       const watch = setInterval(() => {
-        const v = vs.querySelector("video");
-        if (gen !== this.gen) { clearInterval(watch); return; }
-        if (v && v.videoWidth) { clearInterval(watch); this.loading = false; $("#v-frame").classList.add("hidden"); }
-      }, 200);
-      // if no video shows (12 s with transcoding, else 7 s), switch to pictures
-      setTimeout(() => {
-        if (gen !== this.gen) return;
-        const v = vs.querySelector("video");
-        if (!v || !v.videoWidth) this.useFrames("live-video virker ikke i denne browser");
-      }, this.transcode ? 12000 : 7000);
+        if (gen !== this.gen || player.closed) { clearInterval(watch); player.close(); return; }
+        if (v.videoWidth && v.readyState >= 2) { clearInterval(watch); this.loading = false; $("#v-frame").classList.add("hidden"); return; }
+        if (player.failed || Date.now() - t0 > limit) {
+          clearInterval(watch); player.close();
+          this.useFrames("live-video virker ikke" + (player.failed ? ": " + player.failed : ""));
+        }
+      }, 250);
     } else this.frameLoop(gen);
   },
   useFrames(reason) {

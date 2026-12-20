@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.2
+- Fix: enlarged live camera showed nothing. go2rtc's `<video-stream>` player is replaced by a small built-in MSE player for go2rtc's websocket (also supports iPhone's ManagedMediaSource). The server side was fine (Gårdhave's H.264 stream delivered video after ~5 s). Falls back to pictures with the reason if video can't start within 15 s.
+- The live player is closed when the camera is closed or the page is hidden.
+
 ## 0.5.1
 - Fix: the live wall showed no pictures. Each tile held its own MJPEG connection open, and browsers allow only ~6 connections per address over plain HTTP – with 9 cameras everything else (pictures, API) queued forever. All live pictures now come through **one websocket** (`api/live/ws`), so the number of cameras no longer matters. It is closed when you leave the page or it is hidden.
 
