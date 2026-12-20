@@ -57,9 +57,11 @@ class Store:
         return self._q("SELECT start,end,path,size FROM segments WHERE camera=? AND end>=? AND start<=? "
                        "ORDER BY start", (camera, start, end))
 
-    def coverage(self, start: float, end: float, gap: float = 5.0) -> list[list[float]]:
-        """Merged recording intervals across all cameras."""
-        rows = self._q("SELECT start,end FROM segments WHERE end>=? AND start<=? ORDER BY start", (start, end))
+    def coverage(self, start: float, end: float, gap: float = 5.0, keep=None) -> list[list[float]]:
+        """Merged recording intervals across all cameras (keep(row) filters segments)."""
+        rows = self._q("SELECT camera,start,end FROM segments WHERE end>=? AND start<=? ORDER BY start", (start, end))
+        if keep:
+            rows = [r for r in rows if keep(r)]
         out: list[list[float]] = []
         for r in rows:
             if out and r["start"] <= out[-1][1] + gap:

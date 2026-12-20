@@ -275,10 +275,20 @@ class App:
             "live": self.live.status(),
         })
 
+    def _kept(self, seg: dict, camera: str | None = None) -> bool:
+        """For "record on events" cameras every minute is recorded, but minutes without an event are deleted a
+        few minutes later. Those are never shown: playing them would end in a missing file."""
+        cid = camera or seg.get("camera")
+        cam = next((c for c in self.cfg.cameras if c.id == cid), None)
+        if not cam or cam.record != "events":
+            return True
+        return self.store.has_event_overlap(cid, seg["start"], seg["end"],
+                                            self.cfg.pre_event_seconds, self.cfg.post_event_seconds)
+
     async def api_segments(self, req: web.Request) -> web.Response:
         cam = req.query.get("camera", "")
         start, end = float(req.query.get("start", 0)), float(req.query.get("end", time.time()))
-        return web.json_response(self.store.segments(cam, start, end))
+        return web.json_response([s for s in self.store.segments(cam, start, end) if self._kept(s, cam)])
 
     async def api_events(self, req: web.Request) -> web.Response:
         cam = req.query.get("camera") or None
@@ -289,14 +299,14 @@ class App:
 
     async def api_coverage(self, req: web.Request) -> web.Response:
         start, end = float(req.query.get("start", 0)), float(req.query.get("end", time.time()))
-        return web.json_response(self.store.coverage(start, end))
+        return web.json_response(self.store.coverage(start, end, keep=self._kept))
 
     async def api_frame(self, req: web.Request) -> web.Response:
         """JPEG from a recording at time t (nearest key frame at or before t)."""
         cam, t = req.query.get("camera", ""), float(req.query.get("t", 0))
         w = max(160, min(int(req.query.get("w", 640)), 1920))
         seg = self.store.segment_at(cam, t)
-        if not seg:
+        if not seg or not self._kept(seg, cam):
             return web.Response(status=404, text="no recording")
         key = (seg["path"], round(t - seg["start"]), w)
         hit = self._frame_cache.get(key)
@@ -464,7 +474,8 @@ class App:
         async with self._h264_sem:
             proc = await asyncio.create_subprocess_exec(
                 "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-ss", f"{ss:.2f}", "-i", full,
-                "-an", "-vf", "scale=1280:-2", "-c:v", "libx264", "-preset", "veryfast", "-tune", "zerolatency",
+                "-an", "-vf", "scale=1280:-2", "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
+                "-crf", "27", "-maxrate", "3M", "-bufsize", "6M",
                 "-g", "25", "-pix_fmt", "yuv420p",
                 "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1",
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)

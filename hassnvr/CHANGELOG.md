@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.14.0
+- Fix: enlarged playback fell back to still pictures (one per key frame ≈ every 2 s) for the rest of the browser session after a single failure – typically a minute that was recorded but then deleted because it had no event (file gone → error). Now:
+  - minutes without an event (on "record on events" cameras) are never shown on the timeline or played;
+  - a missing file skips to the next recording; only a real decoding problem falls back to pictures, and only for that opening;
+  - "Henter video …" while loading; pictures only after 25 s without video (live: 15 s).
+- H.264 re-encoding for browsers without H.265: ultrafast preset, CRF 27, max 3 Mbit/s – faster and lighter on the phone's connection.
+
 ## 0.13.1
 - Camera AI status shows received ONVIF topics, rules and pull count (diagnostics).
 

@@ -258,7 +258,7 @@ const Video = {
       v.addEventListener("ended", () => { if (v === this.vids[this.idx]) this.nextSegment(); });
       v.addEventListener("play", () => { if (v === this.vids[this.idx]) this.setPlaying(true); });
       v.addEventListener("pause", () => { if (v === this.vids[this.idx] && !v.ended) this.setPlaying(false); });
-      v.addEventListener("error", () => { if (v === this.vids[this.idx] && !this.frameMode) this.useFrames("browseren kan ikke afspille videoen"); });
+      v.addEventListener("error", () => { if (v === this.vids[this.idx] && !this.frameMode) this.videoFailed(v); });
     }
     document.addEventListener("keydown", (e) => {
       if (!this.active || ["INPUT", "SELECT", "TEXTAREA"].includes(e.target.tagName)) return;
@@ -347,7 +347,7 @@ const Video = {
     const codec = cam && cam.check && cam.check.codec;
     this.mode = "single"; this.cam = id; this.sel = id;
     this.transcode = codec === "hevc" && !HEVC_OK;        // the NVR re-encodes this one camera to H.264
-    this.frameMode = this.noVideo === true;                // only if video failed before in this browser
+    this.frameMode = false;                                   // always try real video first
     this.loading = true;
     const fr = $("#v-frame");
     if (placeholder) { fr.src = placeholder; fr.classList.remove("hidden"); } else fr.classList.add("hidden");
@@ -507,7 +507,7 @@ const Video = {
       $("#v-live").append(v);
       const player = new LivePlayer(v, this.transcode ? c.h264 : c.main);
       this.player = player;
-      const t0 = Date.now(), limit = this.transcode ? 15000 : 8000;
+      const t0 = Date.now(), limit = this.transcode ? 20000 : 15000;
       const watch = setInterval(() => {
         if (gen !== this.gen || player.closed) { clearInterval(watch); player.close(); return; }
         if (v.videoWidth && v.readyState >= 2) { clearInterval(watch); this.loading = false; $("#v-frame").classList.add("hidden"); return; }
@@ -520,8 +520,7 @@ const Video = {
   },
   useFrames(reason) {
     if (this.mode !== "single") return;
-    this.frameMode = true;
-    this.noVideo = true;          // don't try video again in this browser session
+    this.frameMode = true;        // only for this camera/opening; the next one tries video again
     const gen = ++this.gen;
     $("#v-live").innerHTML = "";
     for (const v of this.vids) { v.pause(); v.classList.add("hidden"); }
@@ -568,12 +567,29 @@ const Video = {
       this.segBase = this.transcode ? offset : 0;
       v.src = segSrc(s, offset); v.playbackRate = this.rate;
       const gen = this.gen;
-      const onData = () => { v.removeEventListener("loadeddata", onData); clearTimeout(guard); if (!this.transcode) v.currentTime = Math.max(0, offset); v.playbackRate = this.rate; this.loading = false; $("#v-frame").classList.add("hidden"); if (play) v.play().catch(() => {}); };
+      const onData = () => { v.removeEventListener("loadeddata", onData); clearTimeout(guard); clearTimeout(slow); if (!this.transcode) v.currentTime = Math.max(0, offset); v.playbackRate = this.rate; this.loading = false; $("#v-frame").classList.add("hidden"); if (play) v.play().catch(() => {}); };
       v.addEventListener("loadeddata", onData);
-      const guard = setTimeout(() => { if (gen === this.gen && !v.videoWidth && !this.frameMode) this.useFrames("browseren kan ikke afspille videoen"); }, this.transcode ? 15000 : 6000);
+      const slow = setTimeout(() => { if (gen === this.gen && !v.videoWidth) { $("#v-msg").textContent = "Henter video …"; $("#v-msg").classList.remove("hidden"); } }, 1500);
+      const guard = setTimeout(() => { if (gen === this.gen && !v.videoWidth && !this.frameMode) this.useFrames("videoen kom ikke inden 25 s"); }, 25000);
+      v.addEventListener("loadeddata", () => { clearTimeout(slow); $("#v-msg").classList.add("hidden"); }, { once: true });
     }
     this.seg = s; this.t = s.start + offset;
     this.draw(); this.updateTime(); this.highlight();
+  },
+  /* a recording that won't play: if the file is gone (minute without event, deleted), skip to the next
+     recording; only a real decoding problem falls back to pictures */
+  async videoFailed(v) {
+    const seg = this.seg; if (!seg) return;
+    const gen = this.gen;
+    let gone = false;
+    try { gone = (await fetch("rec/" + seg.path, { method: "HEAD" })).status === 404; } catch (e) {}
+    if (gen !== this.gen) return;
+    if (gone) {
+      await this.reload();
+      const n = this.segAfter(seg.start + 1);
+      if (n) this.loadSeg(n, 0, this.playing);
+      else this.goLive();
+    } else this.useFrames("browseren kan ikke afspille videoen");
   },
   onVideoTime() {
     const v = this.vids[this.idx];
