@@ -20,6 +20,7 @@ import aiohttp
 
 LOG = logging.getLogger("where")
 CORE = "http://supervisor/core/api"
+WS = "http://supervisor/core/websocket"
 LOOKUP = ["https://api.ipify.org", "https://checkip.amazonaws.com"]
 REFRESH = 900
 
@@ -82,3 +83,18 @@ class Where:
                         self.internal_url = ((await r.json()).get("internal_url") or "").rstrip("/") or None
             except Exception as exc:  # noqa: BLE001
                 LOG.debug("internal URL: %s", exc)
+            if not self.internal_url:
+                # no internal URL set in HA: ask for the one HA works out itself (as its own frontend does)
+                try:
+                    async with http.ws_connect(WS, timeout=aiohttp.ClientWSTimeout(ws_close=5)) as ws:
+                        await ws.receive_json(timeout=5)                       # auth_required
+                        await ws.send_json({"type": "auth", "access_token": token})
+                        if (await ws.receive_json(timeout=5)).get("type") == "auth_ok":
+                            await ws.send_json({"id": 1, "type": "network/url"})
+                            msg = await ws.receive_json(timeout=5)
+                            url = ((msg.get("result") or {}).get("internal") or "").rstrip("/")
+                            self.internal_url = url or None
+                except Exception as exc:  # noqa: BLE001
+                    LOG.debug("network/url: %s", exc)
+            if not self.internal_url:
+                self._at = time.time() - REFRESH + 60          # try again in a minute

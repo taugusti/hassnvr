@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.15.1
+- Local address: when no internal URL is set in Home Assistant, use the one HA works out itself (`network/url`).
+
 ## 0.15.0
 - Enlarged playback fetches recordings in pieces of ~8 s (key frame to key frame, copied, exact packet count; new `api/pieces` lists the key frames) into an MSE buffer, about 20 s ahead. Over Nabu Casa a long fast download (a 4K minute is ~30 MB) was cut off after ~10 MB, the video failed and playback fell back to still pictures (one per key frame ≈ every 2 s). A failed piece is now fetched again (3 tries).
 - If the video still breaks, playback goes on from where it stopped; still pictures only after 3 failures within 30 s.
