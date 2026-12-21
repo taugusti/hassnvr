@@ -14,6 +14,7 @@ import aiohttp
 from aiohttp import web
 
 import camcheck
+import chunks
 import streaminfo
 import onvif_events
 import plates as plates_mod
@@ -23,6 +24,7 @@ import ha_events
 import live as live_mod
 import retention
 import settings as settings_mod
+import where as where_mod
 from recorder import Recorder
 from store import Store
 
@@ -57,6 +59,8 @@ class App:
         self.plates = plates_mod.Plates(lambda: self.cfg)
         self._h264_sem = asyncio.Semaphore(2)
         self._frame_cache: dict = {}
+        self._pieces_cache: dict = {}
+        self.where = where_mod.Where()
 
     def _build_settings(self) -> settings_mod.Settings:
         return settings_mod.from_dict({**self.options, "cameras": self.cams.list()})
@@ -170,6 +174,8 @@ class App:
             web.get("/api/live/{stream}.jpg", self.live_jpg),
             web.get("/api/h264", self.h264),
             web.get("/api/keyframe", self.keyframe),
+            web.get("/api/pieces", self.pieces),
+            web.get("/api/where", self.api_where),
             web.get("/api/clip", self.clip),
             web.get("/api/diag/motion", self.diag_motion),
             web.post("/api/streaminfo", self.streaminfo_run),
@@ -305,17 +311,20 @@ class App:
         return web.json_response(self.store.coverage(start, end, keep=self._kept))
 
     async def api_frame(self, req: web.Request) -> web.Response:
-        """JPEG from a recording at time t (nearest key frame at or before t)."""
+        """JPEG from a recording at time t: the nearest key frame at or before t (fast), or with exact=1
+        the picture at t itself (decodes from the key frame; used when one camera is shown without video)."""
         cam, t = req.query.get("camera", ""), float(req.query.get("t", 0))
         w = max(160, min(int(req.query.get("w", 640)), 1920))
+        exact = req.query.get("exact") == "1"
         seg = self.store.segment_at(cam, t)
         if not seg or not self._kept(seg, cam):
             return web.Response(status=404, text="no recording")
-        key = (seg["path"], round(t - seg["start"]), w)
+        key = (seg["path"], round(t - seg["start"], 1) if exact else round(t - seg["start"]), w, exact)
         hit = self._frame_cache.get(key)
         if hit is None:
             async with self._frame_sem:
-                data, pts = await _extract_frame(os.path.join(self.cfg.storage_path, seg["path"]), t - seg["start"], w)
+                data, pts = await _extract_frame(os.path.join(self.cfg.storage_path, seg["path"]), t - seg["start"], w,
+                                                 exact)
             if not data:
                 return web.Response(status=404, text="no frame")
             hit = (data, seg["start"] + pts if pts is not None else t)
@@ -511,15 +520,40 @@ class App:
                                   "last_frame_counter": int(total[-1]) if total else None,
                                   "distinct_times": [round(t, 2) for t in times[:40]]})
 
+    async def api_where(self, req: web.Request) -> web.Response:
+        """Where is the viewer: local / home (via Nabu Casa) / remote – see where.py."""
+        if self.http:
+            await self.where.refresh(self.http)
+        ip = where_mod.client_ip(req.headers.get("X-Forwarded-For"), req.remote)
+        res = {"where": where_mod.classify(ip, self.where.home_ip), "internal_url": self.where.internal_url}
+        LOG.debug("where: %s (xff=%s) -> %s", ip, req.headers.get("X-Forwarded-For"), res["where"])
+        return web.json_response(res, headers={"Cache-Control": "no-store"})
+
+    async def pieces(self, req: web.Request) -> web.Response:
+        """Key frames of one recording, so the browser can fetch it in small pieces (see chunks.py)."""
+        full = self._rec_path(req.query.get("path", ""))
+        key = (full, os.path.getmtime(full))
+        hit = self._pieces_cache.get(key)
+        if hit is None:
+            try:
+                hit = await chunks.probe(full)
+            except (asyncio.TimeoutError, OSError) as exc:
+                return web.json_response({"error": str(exc)}, status=500)
+            self._pieces_cache[key] = hit
+            while len(self._pieces_cache) > 200:
+                self._pieces_cache.pop(next(iter(self._pieces_cache)))
+        return web.json_response(hit, headers={"Cache-Control": "no-store"})
+
     async def clip(self, req: web.Request) -> web.StreamResponse:
         """A recorded segment from key frame ss on, copied (no re-encoding) as one sequential fragmented MP4.
         Plays at once in the browser instead of the browser hunting through the whole file to seek."""
         full = self._rec_path(req.query.get("path", ""))
         ss = max(0.0, float(req.query.get("ss", 0)))
+        # n: number of video packets (a piece from one key frame up to the next piece's key frame)
+        n = int(req.query.get("n", 0) or 0)
         resp = web.StreamResponse(headers={"Content-Type": "video/mp4", "Cache-Control": "no-store"})
         proc = await asyncio.create_subprocess_exec(
-            "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-ss", f"{ss:.3f}", "-i", full,
-            "-an", "-c:v", "copy", "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1",
+            *chunks.clip_cmd(full, ss, n),
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
         try:
             await resp.prepare(req)
@@ -540,6 +574,11 @@ class App:
         """A recorded segment re-encoded to H.264 (1280 px) on the fly, from offset ss, as fragmented MP4."""
         rel = req.query.get("path", "")
         ss = max(0.0, float(req.query.get("ss", 0)))
+        dur = float(req.query.get("t", 0) or 0)          # piece length; 0 = to the end of the file
+        limit = ["-t", f"{dur:.3f}"] if dur > 0 else []
+        # w: picture width – smaller on a slow connection (the browser asks for 640 when 1280 is too much)
+        width = max(320, min(int(req.query.get("w", 1280) or 1280), 1280))
+        maxrate = 3.0 if width >= 1280 else max(0.6, 3.0 * width / 1280)
         root = os.path.realpath(self.cfg.storage_path)
         full = os.path.realpath(os.path.join(root, rel))
         if not full.startswith(root + os.sep) or not os.path.isfile(full):
@@ -547,9 +586,9 @@ class App:
         resp = web.StreamResponse(headers={"Content-Type": "video/mp4", "Cache-Control": "no-store"})
         async with self._h264_sem:
             proc = await asyncio.create_subprocess_exec(
-                "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-ss", f"{ss:.2f}", "-i", full,
-                "-an", "-vf", "scale=1280:-2", "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
-                "-crf", "27", "-maxrate", "3M", "-bufsize", "6M",
+                "ffmpeg", "-hide_banner", "-loglevel", "error", "-nostdin", "-ss", f"{ss:.2f}", "-i", full, *limit,
+                "-an", "-vf", f"scale={width}:-2", "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency",
+                "-crf", "27", "-maxrate", f"{maxrate:.1f}M", "-bufsize", f"{2 * maxrate:.1f}M",
                 "-g", "25", "-pix_fmt", "yuv420p",
                 "-movflags", "frag_keyframe+empty_moov+default_base_moof", "-f", "mp4", "pipe:1",
                 stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL)
@@ -621,13 +660,20 @@ class App:
         return client
 
 
-async def _extract_frame(path: str, offset: float, width: int) -> tuple[bytes | None, float | None]:
-    """Nearest key frame at or before offset (fast); also returns that frame's time in the file."""
+def _frame_cmd(path: str, offset: float, width: int, exact: bool = False) -> list[str]:
+    seek = ["-copyts"] if exact else ["-noaccurate_seek", "-skip_frame", "nokey", "-copyts"]
+    return ["ffmpeg", "-hide_banner", "-loglevel", "info", *seek,
+            "-ss", f"{max(0.0, offset):.2f}", "-i", path, "-frames:v", "1", "-vf", f"scale={width}:-2,showinfo",
+            "-q:v", "5", "-f", "image2", "-c:v", "mjpeg", "pipe:1"]
+
+
+async def _extract_frame(path: str, offset: float, width: int,
+                         exact: bool = False) -> tuple[bytes | None, float | None]:
+    """Nearest key frame at or before offset (fast), or with exact the picture at offset itself (decoded from
+    the key frame before it); also returns that frame's time in the file."""
     try:
         proc = await asyncio.create_subprocess_exec(
-            "ffmpeg", "-hide_banner", "-loglevel", "info", "-noaccurate_seek", "-skip_frame", "nokey", "-copyts",
-            "-ss", f"{max(0.0, offset):.2f}", "-i", path, "-frames:v", "1", "-vf", f"scale={width}:-2,showinfo",
-            "-q:v", "5", "-f", "image2", "-c:v", "mjpeg", "pipe:1",
+            *_frame_cmd(path, offset, width, exact),
             stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
         out, err = await asyncio.wait_for(proc.communicate(), 20)
         m = re.search(rb"pts_time:\s*(-?[0-9.]+)", err or b"")

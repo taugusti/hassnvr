@@ -131,6 +131,129 @@ class LivePlayer {
   }
 }
 
+/* Recording player: fetches one recording in pieces of ~8 s (key frame to key frame, copied; or re-encoded
+   H.264 pieces) and appends them to an MSE buffer. Over Nabu Casa a long fast download is cut off after
+   ~10 MB; a piece that fails is simply fetched again, so playback goes on. currentTime 0 = the piece that
+   starts at `base` (the key frame at or before the wanted time), like the old single-file clip. */
+const PIECE_RETRIES = 3;
+class RecPlayer {
+  constructor(video, path, info, base, transcode, onFail, opts = {}) {
+    this.video = video; this.path = path; this.onFail = onFail; this.closed = false; this.busy = false;
+    this.onSlow = opts.onSlow; this.slowRuns = 0;
+    this.ctl = null; this.ended = false;
+    if (!transcode && !(info.keys && info.keys.length)) { this.unsupported = true; return; }
+    this.queue = [];
+    if (transcode) {
+      // re-encoded pieces can start anywhere: fixed 8 s pieces from base to the end of the file
+      this.mime = 'video/mp4; codecs="avc1.42E028"';
+      const w = opts.width || 1280;
+      for (let t = base; t < info.end + 0.05; t += 8) this.queue.push({ dur: 8, url: `api/h264?path=${encodeURIComponent(path)}&ss=${t.toFixed(2)}&t=8&w=${w}` });
+    } else {
+      // copied pieces run from a key frame to a later one (~8 s); n = exact number of packets in the piece
+      this.mime = info.mime;
+      const { keys, counts } = info;
+      let i = 0;
+      while (i + 1 < keys.length && keys[i + 1] <= base + 0.001) i++;
+      while (i < keys.length) {
+        let j = i, n = 0;
+        while (j < keys.length && (j === i || keys[j] - keys[i] < 8)) { n += counts[j]; j++; }
+        this.queue.push({ dur: (j < keys.length ? keys[j] : info.end + 0.1) - keys[i],
+          url: `api/clip?path=${encodeURIComponent(path)}&ss=${keys[i].toFixed(6)}` + (j < keys.length ? `&n=${n}` : "") });
+        i = j;
+      }
+    }
+    if (!MSE || !this.mime || !MSE.isTypeSupported(this.mime)) { this.unsupported = true; return; }
+    this.ms = new MSE();
+    if (window.ManagedMediaSource) video.disableRemotePlayback = true;
+    this.url = URL.createObjectURL(this.ms);
+    video.src = this.url;
+    this.ms.addEventListener("sourceopen", () => {
+      if (this.closed) return;
+      try { this.sb = this.ms.addSourceBuffer(this.mime); this.sb.mode = "sequence"; }
+      catch (e) { this.fail("codec: " + this.mime); return; }
+      this.onTime = () => this.fill();
+      video.addEventListener("timeupdate", this.onTime);
+      this.fill();
+    }, { once: true });
+  }
+  /* low bandwidth: a piece takes most of its own play time to arrive (twice in a row) → ask for a smaller picture */
+  measure(piece, secs) {
+    if (!this.onSlow || this.slowSent || !piece.dur || piece.dur < 2) return;
+    this.slowRuns = secs > piece.dur * 0.75 ? this.slowRuns + 1 : 0;
+    if (this.slowRuns >= 2) { this.slowSent = true; this.onSlow(secs / piece.dur); }
+  }
+  ahead() {
+    const v = this.video, b = v.buffered;
+    return b.length ? b.end(b.length - 1) - v.currentTime : 0;
+  }
+  async fill() {
+    if (this.busy || this.closed || !this.sb) return;
+    this.busy = true;
+    try {
+      while (!this.closed && this.queue.length && this.ahead() < 20) {
+        const piece = this.queue[0], t0 = performance.now();
+        const buf = await this.fetchPiece(piece.url);
+        if (this.closed) return;
+        if (!buf) { this.fail("forbindelsen blev afbrudt"); return; }
+        if (buf.byteLength) await this.append(buf);
+        this.measure(piece, (performance.now() - t0) / 1000);
+        this.queue.shift();
+        this.trim();
+      }
+      if (!this.closed && !this.queue.length && !this.ended && this.ms.readyState === "open" && !this.sb.updating) {
+        this.ended = true;
+        try { this.ms.endOfStream(); } catch (e) {}
+      }
+    } catch (e) {
+      if (!this.closed) this.fail(String(e && e.message || e));
+    } finally { this.busy = false; }
+  }
+  async fetchPiece(url) {
+    for (let i = 0; i < PIECE_RETRIES && !this.closed; i++) {
+      if (i) await sleep(1000 * 2 ** (i - 1));
+      const ctl = this.ctl = new AbortController();
+      const to = setTimeout(() => ctl.abort(), 45000);
+      try {
+        const r = await fetch(url, { signal: ctl.signal });
+        if (r.status === 404) return null;
+        if (!r.ok) throw new Error("HTTP " + r.status);
+        return await r.arrayBuffer();         // empty: nothing left in the file (last re-encoded piece)
+      } catch (e) { /* retry */ } finally { clearTimeout(to); }
+    }
+    return null;
+  }
+  append(buf) {
+    return new Promise((res, rej) => {
+      const sb = this.sb;
+      const done = () => { sb.removeEventListener("updateend", done); sb.removeEventListener("error", bad); res(); };
+      const bad = () => { sb.removeEventListener("updateend", done); sb.removeEventListener("error", bad); rej(new Error("append")); };
+      sb.addEventListener("updateend", done); sb.addEventListener("error", bad);
+      try { sb.appendBuffer(buf); } catch (e) {
+        sb.removeEventListener("updateend", done); sb.removeEventListener("error", bad);
+        if (e.name === "QuotaExceededError") { this.trim(true); setTimeout(() => this.append(buf).then(res, rej), 500); }
+        else rej(e);
+      }
+    });
+  }
+  trim(force) {
+    const v = this.video, sb = this.sb;
+    if (!sb || sb.updating || !v.buffered.length) return;
+    const start = v.buffered.start(0), keep = force ? 5 : 30;
+    if (v.currentTime - start > keep) { try { sb.remove(start, v.currentTime - keep); } catch (e) {} }
+  }
+  fail(why) {
+    if (this.closed || this.failed) return;
+    this.failed = why;
+    if (this.onFail) this.onFail(why);
+  }
+  close() {
+    this.closed = true;
+    if (this.ctl) try { this.ctl.abort(); } catch (e) {}
+    if (this.onTime) this.video.removeEventListener("timeupdate", this.onTime);
+    if (this.url) URL.revokeObjectURL(this.url);
+  }
+}
+
 /* can this browser play H.265 in MP4 / MSE? (most Chrome/Edge on Windows without HW support: no) */
 const HEVC_TYPE = 'video/mp4; codecs="hvc1.1.6.L153.B0"';
 const HEVC_OK = (() => {
@@ -349,6 +472,7 @@ const Video = {
     // the NVR re-encodes this one camera to H.264 when the browser can't play H.265 – or plays it too slowly
     this.transcode = codec === "hevc" && (!HEVC_OK || (this.slowDecode && this.slowDecode.has(id)));
     this.frameMode = false;                                   // always try real video first
+    this.lowW = null; this.fails = [];                        // a slow link / failures only count for this opening
     this.loading = true;
     const fr = $("#v-frame");
     if (placeholder) { fr.src = placeholder; fr.classList.remove("hidden"); } else fr.classList.add("hidden");
@@ -485,7 +609,7 @@ const Video = {
   stopSingle(keepPicture) {
     if (this.player) { this.player.close(); this.player = null; }
     $("#v-live").innerHTML = "";
-    for (const v of this.vids) { v.pause(); v.removeAttribute("src"); v.load(); v.classList.add("hidden"); }
+    for (const v of this.vids) { this.detachRec(v); v.pause(); v.removeAttribute("src"); v.load(); v.classList.add("hidden"); }
     if (!keepPicture) $("#v-frame").classList.add("hidden");
     this.seg = null; this.preloaded = null;
   },
@@ -524,7 +648,8 @@ const Video = {
     this.frameMode = true;        // only for this camera/opening; the next one tries video again
     const gen = ++this.gen;
     $("#v-live").innerHTML = "";
-    for (const v of this.vids) { v.pause(); v.classList.add("hidden"); }
+    for (const v of this.vids) { this.detachRec(v); v.pause(); v.classList.add("hidden"); }
+    this.preloaded = null;
     $("#v-badge").title = reason;
     this.updateBadges();
     if (!this.live && this.seg == null) this.seg = this.segAt(this.t);
@@ -537,7 +662,7 @@ const Video = {
       const live = this.live;
       if (hidden()) { await sleep(1000); continue; }
       const ok = live ? await loadInto(img, `api/live/${encodeURIComponent(c.live)}.jpg?_=${Date.now()}`, 14000)
-                      : (await loadFrame(img, `api/frame?camera=${encodeURIComponent(c.id)}&t=${Math.floor(this.t)}&w=1280`)) !== null;
+                      : (await loadFrame(img, `api/frame?camera=${encodeURIComponent(c.id)}&t=${this.t.toFixed(1)}&w=1280&exact=1`)) !== null;
       if (gen !== this.gen) return;
       if (ok) this.loading = false;
       $("#v-msg").classList.toggle("hidden", ok);
@@ -552,10 +677,48 @@ const Video = {
   /* Recordings are fragmented MP4 without an index; seeking in them makes the browser hunt through the file
      (slow start, stalls). So they are streamed from the server starting at a key frame ("clip", copied, no
      re-encoding), and the few seconds up to the wanted time are skipped in the browser. */
+  /* key frames of a recording (cached per visit) */
+  recInfoCache: new Map(),
+  async recInfo(path) {
+    let p = this.recInfoCache.get(path);
+    if (!p) {
+      p = api("api/pieces", { path });
+      this.recInfoCache.set(path, p);
+      p.catch(() => this.recInfoCache.delete(path));
+      if (this.recInfoCache.size > 100) this.recInfoCache.delete(this.recInfoCache.keys().next().value);
+    }
+    return p;
+  },
+  /* play recording s from key frame base in video element v: in pieces (RecPlayer) when the browser has MSE,
+     otherwise as one streamed file */
+  attachRec(v, s, base, info) {
+    this.detachRec(v);
+    if (info && MSE) {
+      const p = new RecPlayer(v, s.path, info, base, this.transcode, (why) => {
+        if (v === this.vids[this.idx] && v._rec === p && !this.frameMode && this.mode === "single") this.videoFailed(v, why);
+      }, { width: this.lowW || 1280, onSlow: (ratio) => {
+        if (v === this.vids[this.idx] && v._rec === p && !this.frameMode && this.mode === "single") this.slowLink(ratio);
+      } });
+      if (!p.unsupported) { v._rec = p; return; }
+    }
+    v.src = this.transcode ? `api/h264?path=${encodeURIComponent(s.path)}&ss=${base.toFixed(2)}&w=${this.lowW || 1280}`
+                           : `api/clip?path=${encodeURIComponent(s.path)}&ss=${base.toFixed(3)}`;
+  },
+  /* the connection can't keep up: re-encode this camera to a smaller H.264 picture for the rest of this opening
+     (1280 px, then 640 px) and go on from where playback is */
+  slowLink(ratio) {
+    const next = !this.transcode ? 1280 : (this.lowW || 1280) > 640 ? 640 : null;
+    if (!next) return;
+    this.transcode = true; this.lowW = next;
+    $("#v-badge").title = `langsom forbindelse (${ratio.toFixed(1)}× realtid) – viser ${next} px H.264`;
+    const at = this.t, s = this.segAt(at) || this.seg;
+    if (s) this.loadSeg(s, Math.max(0, at - s.start), this.playing);
+  },
+  detachRec(v) { if (v._rec) { v._rec.close(); v._rec = null; } },
   async loadSeg(s, offset, play) {
     $("#v-msg").classList.add("hidden");
     const v = this.vids[this.idx], o = this.vids[1 - this.idx];
-    if (this.preloaded && this.preloaded.seg === s && offset < 1) {
+    if (this.preloaded && this.preloaded.seg === s && offset < 1 && !(o._rec && o._rec.failed)) {
       this.segBase = 0;
       o.playbackRate = this.rate;
       o.classList.remove("hidden"); v.classList.add("hidden"); v.pause();
@@ -565,21 +728,24 @@ const Video = {
       this.draw(); this.updateTime(); this.highlight();
       return;
     }
+    if (this.preloaded) { this.detachRec(o); o.removeAttribute("src"); }
     this.preloaded = null;
     const gen = ++this.gen;
     this.seg = s; this.t = s.start + offset;
     this.loading = true;
     this.draw(); this.updateTime(); this.highlight();
-    let base = 0;
+    let base = 0, info = null;
+    try { info = await this.recInfo(s.path); } catch (e) { info = null; }
+    if (gen !== this.gen) return;
     if (this.transcode) base = offset;
+    else if (info && info.keys && info.keys.length) base = info.keys.filter((k) => k <= offset + 0.001).pop() || 0;
     else if (offset > 0.5) {
       try { base = (await api("api/keyframe", { path: s.path, t: offset.toFixed(2) })).t || 0; } catch (e) { base = 0; }
     }
     if (gen !== this.gen) return;
     this.segBase = base;
     v.classList.remove("hidden");
-    v.src = this.transcode ? `api/h264?path=${encodeURIComponent(s.path)}&ss=${base.toFixed(2)}`
-                           : `api/clip?path=${encodeURIComponent(s.path)}&ss=${base.toFixed(3)}`;
+    this.attachRec(v, s, base, info);
     v.playbackRate = this.rate;
     const slow = setTimeout(() => { if (gen === this.gen && !v.videoWidth) { $("#v-msg").textContent = "Henter video …"; $("#v-msg").classList.remove("hidden"); } }, 1500);
     const guard = setTimeout(() => { if (gen === this.gen && !v.videoWidth && !this.frameMode) this.useFrames("videoen kom ikke inden 25 s"); }, 25000);
@@ -600,14 +766,18 @@ const Video = {
      to the NVR's H.264 version for the rest of the visit. */
   watchDecode(v, gen) {
     if (this.transcode || !v.getVideoPlaybackQuality) return;
-    let lastFrames = v.getVideoPlaybackQuality().totalVideoFrames, lastT = v.currentTime, slowFor = 0, stuckFor = 0;
+    let lastFrames = v.getVideoPlaybackQuality().totalVideoFrames - v.getVideoPlaybackQuality().droppedVideoFrames, lastT = v.currentTime, slowFor = 0, stuckFor = 0;
     const iv = setInterval(() => {
       if (gen !== this.gen || this.mode !== "single" || this.live) { clearInterval(iv); return; }
-      if (v.paused || hidden()) { lastFrames = v.getVideoPlaybackQuality().totalVideoFrames; lastT = v.currentTime; return; }
-      const f = v.getVideoPlaybackQuality().totalVideoFrames, dt = v.currentTime - lastT;
+      const shown = () => { const q = v.getVideoPlaybackQuality(); return q.totalVideoFrames - q.droppedVideoFrames; };
+      if (v.paused || hidden()) { lastFrames = shown(); lastT = v.currentTime; return; }
+      const f = shown(), dt = v.currentTime - lastT;
       const fps = f - lastFrames;
       lastFrames = f; lastT = v.currentTime;
-      stuckFor = dt < 0.2 ? stuckFor + 1 : 0;           // time not moving although playing
+      // time not moving although playing and the data is there (waiting for the network is not a decoding problem)
+      const b = v.buffered, ahead = b.length ? b.end(b.length - 1) - v.currentTime : 0;
+      stuckFor = dt < 0.2 && ahead > 1 ? stuckFor + 1 : 0;
+      if (dt < 0.2 && ahead <= 1) { lastFrames = f; return; }
       slowFor = fps < 4 * Math.min(1, this.rate || 1) ? slowFor + 1 : 0;   // fewer than 4 pictures per second shown
       if (slowFor >= 3 || stuckFor >= 6) {
         clearInterval(iv);
@@ -621,7 +791,7 @@ const Video = {
   },
   /* a recording that won't play: if the file is gone (minute without event, deleted), skip to the next
      recording; only a real decoding problem falls back to pictures */
-  async videoFailed(v) {
+  async videoFailed(v, why) {
     const seg = this.seg; if (!seg) return;
     const gen = this.gen;
     let gone = false;
@@ -632,7 +802,18 @@ const Video = {
       const n = this.segAfter(seg.start + 1);
       if (n) this.loadSeg(n, 0, this.playing);
       else this.goLive();
-    } else this.useFrames("browseren kan ikke afspille videoen");
+      return;
+    }
+    // the connection broke (typical over Nabu Casa): go on from where it stopped; only if it keeps
+    // failing (3 times within 30 s) fall back to pictures
+    const ms = Date.now();
+    this.fails = (this.fails || []).filter((x) => ms - x < 30000);
+    this.fails.push(ms);
+    if (this.fails.length < 3) {
+      const at = this.t, s = this.segAt(at) || seg;
+      $("#v-badge").title = "forbindelsen blev afbrudt – fortsætter" + (why ? ` (${why})` : "");
+      this.loadSeg(s, Math.max(0, at - s.start), this.playing);
+    } else this.useFrames("videoen blev ved med at falde ud" + (why ? `: ${why}` : (v.error ? `: ${v.error.message}` : "")));
   },
   onVideoTime() {
     const v = this.vids[this.idx];
@@ -643,9 +824,9 @@ const Video = {
     if (len - v.currentTime < 8 && !this.preloaded) {
       const n = this.segAfter(this.seg.end - 1);
       if (n && n !== this.seg) {
-        const o = this.vids[1 - this.idx];
-        o.src = this.transcode ? `api/h264?path=${encodeURIComponent(n.path)}&ss=0.00` : `api/clip?path=${encodeURIComponent(n.path)}&ss=0`;
-        o.preload = "auto"; o.load(); this.preloaded = { seg: n };
+        const o = this.vids[1 - this.idx], pre = this.preloaded = { seg: n };
+        o.preload = "auto";
+        this.recInfo(n.path).catch(() => null).then((info) => { if (this.preloaded === pre) this.attachRec(o, n, 0, info); });
       }
     }
   },
@@ -1236,6 +1417,28 @@ const Status = {
   },
 };
 
+/* ---------------- at home over Nabu Casa? switch to the local address ----------------
+   The page can't fetch video from http://<HA's address> while it is shown on https://….nabu.casa (the browser
+   blocks it), so the whole page moves to HA's internal URL. Not in the Home Assistant app (it switches
+   between its own internal and external URL), and "Bliv her" is remembered in this browser. */
+async function goLocalIfHome() {
+  let loc;
+  try { loc = window.top.location; void loc.pathname; } catch (e) { loc = location; }
+  const host = loc.hostname;
+  if (loc.protocol !== "https:" || /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.)/.test(host) || host.endsWith(".local")) return;
+  if (/Home Assistant\//.test(navigator.userAgent)) return;
+  try { if (localStorage.getItem("nvr-stay-remote") === "1") return; } catch (e) {}
+  let w;
+  try { w = await api("api/where"); } catch (e) { return; }
+  if (w.where !== "home" || !w.internal_url) return;
+  const target = w.internal_url + loc.pathname + loc.hash;
+  const bar = el("div", { style: "position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:9999;background:#1f6feb;color:#fff;padding:8px 14px;border-radius:8px;font-size:14px;box-shadow:0 2px 8px #0006" },
+    "Du er hjemme – skifter til den lokale adresse (hurtigere video) … ",
+    el("button", { style: "margin-left:8px", onclick: () => { clearTimeout(go); bar.remove(); try { localStorage.setItem("nvr-stay-remote", "1"); } catch (e) {} } }, "Bliv her"));
+  document.body.append(bar);
+  const go = setTimeout(() => { loc.href = target; }, 3000);
+}
+
 /* ---------------- boot ---------------- */
 (async function boot() {
   const [cams, um] = await Promise.all([api("api/cameras").catch(() => []), api("api/ui-mode").catch(() => ({}))]);
@@ -1249,4 +1452,5 @@ const Status = {
   if (view === "status") view = "cameras";             // Status is now part of Indstillinger
   if (!["video", "events", "cameras"].includes(view)) view = "video";
   show(view === "video" && !CAMERAS.length ? "cameras" : view);
+  goLocalIfHome();
 })();

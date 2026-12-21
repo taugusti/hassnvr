@@ -10,6 +10,8 @@ sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "hassnvr", "app
 import recorder  # noqa: E402
 import retention  # noqa: E402
 import settings  # noqa: E402
+import chunks  # noqa: E402
+import where  # noqa: E402
 from store import Store  # noqa: E402
 
 
@@ -261,3 +263,60 @@ def test_onvif_camera_ai():
 def test_plates_foreign():
     import plates
     assert plates.foreign(["ab 12 345", "CD-67890", "AB12345", "X1"], ["CD67890", ""]) == ["AB12345"]
+
+
+def test_chunks_parse_and_mime():
+    keys, counts, end = chunks.parse_packets(["0.000000,K__", "0.1,___", "0.2,___", "2.0,K__", "2.1,___", "bad", "4.0,K_"])
+    assert keys == [0.0, 2.0, 4.0] and counts == [3, 2, 1] and end == 4.0
+    assert chunks.mime({"codec_name": "hevc", "profile": "Main", "level": 153, "codec_tag_string": "hev1"}) == \
+        'video/mp4; codecs="hev1.1.6.L153.B0"'
+    assert chunks.mime({"codec_name": "h264", "profile": "High", "level": 51}) == 'video/mp4; codecs="avc1.640033"'
+    assert chunks.mime({"codec_name": "h264", "profile": "Constrained Baseline", "level": 31}) == \
+        'video/mp4; codecs="avc1.42E01F"'
+
+
+def test_chunks_pieces_are_exact():
+    """Pieces cut at key frames with an exact packet count add up to the whole recording, frame for frame."""
+    with tempfile.TemporaryDirectory() as tmp:
+        src = os.path.join(tmp, "seg.mp4")
+        subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i",
+                        "testsrc2=size=320x180:rate=10", "-t", "21", "-c:v", "libx264", "-preset", "ultrafast",
+                        "-g", "20", "-bf", "0", "-movflags", "+frag_keyframe+empty_moov+default_base_moof",
+                        "-f", "mp4", src], check=True, timeout=60)
+        info = asyncio.run(chunks.probe(src))
+        assert info["keys"][:3] == [0.0, 2.0, 4.0] and sum(info["counts"]) == 210
+        assert info["mime"].startswith('video/mp4; codecs="avc1.')
+        # the browser's plan: key frame to key frame, ~8 s
+        keys, counts, pieces = info["keys"], info["counts"], []
+        i = 0
+        while i < len(keys):
+            j, n = i, 0
+            while j < len(keys) and (j == i or keys[j] - keys[i] < 8):
+                n += counts[j]
+                j += 1
+            pieces.append((keys[i], n if j < len(keys) else 0))
+            i = j
+
+        def md5s(cmd):
+            out = subprocess.run(cmd, check=True, capture_output=True, timeout=60).stdout
+            frames = subprocess.run(["ffmpeg", "-hide_banner", "-loglevel", "error", "-i", "pipe:0",
+                                     "-f", "framemd5", "-"], input=out, capture_output=True, check=True).stdout
+            return [ln.split(b",")[-1].strip() for ln in frames.splitlines() if ln and not ln.startswith(b"#")]
+
+        whole = md5s(chunks.clip_cmd(src, 0.0))
+        parts = [m for ss, n in pieces for m in md5s(chunks.clip_cmd(src, ss, n))]
+        assert len(pieces) == 3 and len(whole) == 210 and parts == whole
+
+
+def test_frame_cmd_exact_and_where():
+    import main  # noqa: PLC0415
+    fast = main._frame_cmd("f.mp4", 5.3, 640)
+    exact = main._frame_cmd("f.mp4", 5.3, 640, exact=True)
+    assert "-skip_frame" in fast and "-skip_frame" not in exact and "-noaccurate_seek" not in exact
+    assert where.client_ip("80.62.1.5, 172.30.32.1", "172.30.32.2") == "80.62.1.5"
+    assert where.client_ip(None, "10.99.99.20") == "10.99.99.20"
+    assert where.classify("10.99.99.20", "80.62.1.5") == "local"
+    assert where.classify("::ffff:192.168.1.4", None) == "local"
+    assert where.classify("80.62.1.5", "80.62.1.5") == "home"
+    assert where.classify("1.1.1.1", "80.62.1.5") == "remote"
+    assert where.classify("", "80.62.1.5") == "unknown"

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.15.0
+- Enlarged playback fetches recordings in pieces of ~8 s (key frame to key frame, copied, exact packet count; new `api/pieces` lists the key frames) into an MSE buffer, about 20 s ahead. Over Nabu Casa a long fast download (a 4K minute is ~30 MB) was cut off after ~10 MB, the video failed and playback fell back to still pictures (one per key frame ≈ every 2 s). A failed piece is now fetched again (3 tries).
+- If the video still breaks, playback goes on from where it stopped; still pictures only after 3 failures within 30 s.
+- Still pictures in enlarged view show the picture at the actual time (`api/frame?exact=1`, decoded from the key frame), not only key frames.
+- Low bandwidth: when two pieces in a row take more than 75 % of their play time to arrive, the camera is re-encoded to H.264 at 1280 px, then 640 px (`api/h264?w=`, lower bit rate), for the rest of that opening.
+- At home over Nabu Casa (the viewer's IP is the home's public IP), the page switches to Home Assistant's internal URL after 3 s – "Bliv her" stops it and is remembered in that browser. Not in the Home Assistant app. New `api/where`.
+- H.265 slow-decode check counts shown pictures (dropped frames excluded) and no longer mistakes waiting for the network for a decoding problem.
+
 ## 0.14.3
 - Enlarged playback measures the pictures the browser actually shows. If a browser that claims H.265 support shows fewer than 4 pictures per second (or stalls) for 3 s, the camera switches to the NVR's H.264 version for the rest of the visit (also live).
 
