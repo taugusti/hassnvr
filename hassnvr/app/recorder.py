@@ -88,6 +88,10 @@ class Recorder:
         self.restarts = 0
         self._fails = 0
         self._last_logged: str | None = None
+        self._last_line = ""
+        self._stop_reason = ""
+        self.last_restart_at: float | None = None
+        self.harmless = 0
         self._stop = False
 
     # ffmpeg lifecycle -----------------------------------------------------
@@ -105,6 +109,7 @@ class Recorder:
             self.state = "recording"
             stderr_task = asyncio.create_task(self._read_stderr(self.proc))
             watchdog = asyncio.create_task(self._watchdog(self.proc))
+            self._stop_reason = ""
             rc = await self.proc.wait()
             watchdog.cancel()
             await stderr_task
@@ -112,6 +117,9 @@ class Recorder:
                 break
             self.restarts += 1
             self.state = "error"
+            # why it stopped: the watchdog's reason, else ffmpeg's last real (non-harmless) message
+            self.last_error = self._stop_reason or self._last_line or f"ffmpeg stoppede (kode {rc})"
+            self.last_restart_at = time.time()
             ran = time.monotonic() - started
             if ran > 120:
                 backoff, self._fails = 2, 0
@@ -137,13 +145,22 @@ class Recorder:
                 self.proc.kill()
         await self.flush()
 
+    # ffmpeg warnings that are normal with these cameras and change nothing in the recording:
+    # a timestamp one tick out of order (ffmpeg corrects it) and an RTSP keep-alive answer it didn't expect
+    HARMLESS = ("Non-monotonic DTS", "bad cseq", "changing to", "This may result in incorrect timestamps")
+
     async def _read_stderr(self, proc) -> None:
         assert proc.stderr
+        self._last_line = ""
         async for line in proc.stderr:
             text = line.decode(errors="replace").strip()
-            if text:
-                self.last_error = text[-300:]
-                LOG.debug("%s ffmpeg: %s", self.cam.name, text)
+            if not text:
+                continue
+            LOG.debug("%s ffmpeg: %s", self.cam.name, text)
+            if any(h in text for h in self.HARMLESS):
+                self.harmless += 1
+                continue
+            self._last_line = text[-300:]
 
     async def _watchdog(self, proc) -> None:
         """Kill ffmpeg if the newest cache file stops growing."""
@@ -159,12 +176,12 @@ class Recorder:
                 except OSError:
                     sig = None
             if sig is not None and sig == last:
-                self.last_error = "stream stalled (no data)"
+                self._stop_reason = "kameraet holdt op med at sende video (genstartet automatisk)"
                 LOG.warning("%s: no data for %ss – restarting ffmpeg", self.cam.name, STALL_SECONDS)
                 proc.kill()
                 return
             if sig is None and last is None and files == []:
-                self.last_error = "no segments written"
+                self._stop_reason = "ingen optagelse skrevet (genstartet automatisk)"
                 LOG.warning("%s: no segment after %ss – restarting ffmpeg", self.cam.name, STALL_SECONDS)
                 proc.kill()
                 return
@@ -222,7 +239,10 @@ class Recorder:
     def status(self) -> dict:
         return {
             "state": self.state,
-            "last_error": self.last_error,
+            "last_error": self.last_error if self.state != "recording" else "",
+            "last_restart_at": self.last_restart_at,
+            "last_restart_reason": self.last_error,
+            "harmless_warnings": self.harmless,
             "last_segment_end": self.last_segment_end,
             "restarts": self.restarts,
             "cached_segments": len(self._cache_files()),

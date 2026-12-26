@@ -1409,7 +1409,10 @@ const Status = {
     const age = c.last ? Date.now() / 1000 - c.last : null;
     const label = { recording: "optager", starting: "starter", error: "fejl", off: "optager ikke" }[r.state] || r.state || "";
     const bad = r.state === "error";
-    return (r.state === "off" ? "" : `<span class="${bad ? "bad" : "muted"}">${label}${r.restarts ? ` (${r.restarts} genstarter)` : ""}</span> · `) +
+    const when = (t) => new Date(t * 1000).toLocaleString("da-DK", { day: "numeric", month: "numeric", hour: "2-digit", minute: "2-digit" });
+    const restarts = r.restarts && r.last_restart_at
+      ? ` <span class="muted" title="Seneste årsag: ${(r.last_restart_reason || "").replace(/"/g, "'")}">(genstartet ${r.restarts}×, sidst ${when(r.last_restart_at)})</span>` : "";
+    return (r.state === "off" ? "" : `<span class="${bad ? "bad" : "muted"}">${label}</span>${restarts} · `) +
       `<span class="muted">${c.segments} segmenter, ${fmtBytes(c.bytes)}${c.last ? ` · seneste ${age < 86400 ? fmtTime(c.last) : new Date(c.last * 1000).toLocaleDateString("da-DK")}` : ""}</span>` +
       (r.last_error ? `<br><span class="bad">${r.last_error}</span>` : "") +
       (c.camera_ai ? (c.camera_ai.state === "fejl" ? `<br><span class="bad">kamera-AI: ${c.camera_ai.error}</span>`

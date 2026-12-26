@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.15.2
+- Camera cards no longer show ffmpeg's harmless warnings in red ("Non-monotonic DTS … changing to …" = a timestamp one tick out of order that ffmpeg corrects; "RTP: … bad cseq" = an unexpected RTSP keep-alive answer). They are counted, not shown. A red line now only appears while a camera is actually not recording, with the reason it stopped. Restarts show as "genstartet N×, sidst <tid>" with the reason on hover; watchdog reasons in Danish.
+
 ## 0.15.1
 - Local address: when no internal URL is set in Home Assistant, use the one HA works out itself (`network/url`).
 
