@@ -1338,8 +1338,12 @@ const Cams = {
     else if (busy === "save") { st.className = "form-state muted"; st.textContent = "Gemmer …"; }
     else if (!hasAddr) { st.className = "form-state muted"; st.textContent = "Udfyld IP-adresse for at fortsætte"; }
     else if (dirty) { st.className = "form-state warn"; st.textContent = "● Ikke gemte ændringer"; }
-    else if (this.saved) { st.className = "form-state ok"; st.textContent = "✓ Gemt – kameraet optager"; }
+    else if (this.saved) { st.className = "form-state ok"; st.textContent = "✓ Gemt – " + this.recText(c); }
     else { st.className = "form-state muted"; st.textContent = c ? "Ingen ændringer" : ""; }
+  },
+  recText(c) {
+    if (!c || c.enabled === false) { $("#f-state").className = "form-state warn"; return "men kameraet er slået fra og optager ikke (slå \"Aktiv\" til under Avanceret)"; }
+    return { events: "kameraet optager ved hændelser", off: "kameraet optager ikke (kun live)" }[c.record] || "kameraet optager";
   },
   setBusy(b) { this.busyState = b; this.refresh(); },
 
@@ -1369,8 +1373,7 @@ const Cams = {
   async save() {
     const session = this.session, d = this.data();
     try {
-      let ok = true;
-      if (d.enabled !== false) ok = await this.runTest("test-save");
+      const ok = await this.runTest("test-save");      // also when it is switched off, so a wrong login shows
       if (session !== this.session) return;
       if (!ok) { this.setBusy(null); if (!confirm("Kameraet svarer ikke med disse indstillinger (se fejlen). Gem alligevel?")) return; }
       const testRes = this.lastResult;

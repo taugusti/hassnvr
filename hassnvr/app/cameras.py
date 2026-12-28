@@ -135,9 +135,16 @@ async def resolve_onvif(data: dict, stored: dict | None, default_user: str | Non
         return c
     user = c.get("username") or default_user or ""
     pw = c.get("password") or (stored or {}).get("password") or default_pw or ""
-    c["url"], sub = await onvif_media.stream_urls(c["host"], int(c.get("onvif_port") or 80), user, pw)
-    if sub and not c.get("sub_url"):
-        c["sub_url"] = sub
+    c["url"], *smaller = await onvif_media.stream_urls(c["host"], int(c.get("onvif_port") or 80), user, pw)
+    if not c.get("sub_url"):
+        for sub in reversed(smaller):       # smallest first; some cameras list streams that give no video
+            try:
+                res = await asyncio.wait_for(camcheck.probe(with_credentials(sub, user, pw)), 15)
+            except asyncio.TimeoutError:
+                continue
+            if res["ok"]:
+                c["sub_url"] = sub
+                break
     return c
 
 

@@ -34,8 +34,8 @@ def fix_uri(uri: str, host: str) -> str:
     return urlunsplit((u.scheme or "rtsp", f"{host}:{u.port or 554}", u.path, u.query, ""))
 
 
-async def stream_urls(host: str, port: int, user: str, password: str) -> tuple[str, str]:
-    """(main, sub) RTSP addresses without login; sub is '' if the camera has only one profile."""
+async def stream_urls(host: str, port: int, user: str, password: str) -> list[str]:
+    """RTSP addresses without login, largest picture first."""
     cam = OnvifCamera("", host, f"rtsp://{host}", port, None)
     dev = f"http://{host}:{port}/onvif/device_service"
 
@@ -54,7 +54,7 @@ async def stream_urls(host: str, port: int, user: str, password: str) -> tuple[s
         if not profiles:
             raise RuntimeError("kameraet gav ingen videoprofiler")
         urls = []
-        for token in [profiles[0][0]] + ([profiles[-1][0]] if len(profiles) > 1 else []):
+        for token, _pixels in profiles:
             text = await call(http, media, (
                 f'<trt:GetStreamUri {ns} xmlns:tt="http://www.onvif.org/ver10/schema"><trt:StreamSetup>'
                 "<tt:Stream>RTP-Unicast</tt:Stream><tt:Transport><tt:Protocol>RTSP</tt:Protocol></tt:Transport>"
@@ -62,5 +62,7 @@ async def stream_urls(host: str, port: int, user: str, password: str) -> tuple[s
             m = URI_RE.search(text)
             if not m:
                 raise RuntimeError("kameraet gav ingen RTSP-adresse")
-            urls.append(fix_uri(m.group(1), host))
-    return urls[0], (urls[1] if len(urls) > 1 and urls[1] != urls[0] else "")
+            uri = fix_uri(m.group(1), host)
+            if uri not in urls:
+                urls.append(uri)
+    return urls

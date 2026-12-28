@@ -422,8 +422,8 @@ def test_onvif_stream_urls():
                 return (f'<trt:Profiles fixed="true" token="{tok}"><tt:VideoSourceConfiguration><tt:Bounds width="9"/></tt:VideoSourceConfiguration>'
                         f'<tt:VideoEncoderConfiguration token="e"><tt:Resolution><tt:Width>{w}</tt:Width><tt:Height>{h}</tt:Height>'
                         '</tt:Resolution></tt:VideoEncoderConfiguration></trt:Profiles>')
-            return web.Response(text=p("001", 704, 576) + p("000", 3840, 2160))
-        n = 0 if ">000<" in b else 1
+            return web.Response(text=p("001", 704, 576) + p("000", 3840, 2160) + p("002", 352, 288))
+        n = 0 if ">000<" in b else 1 if ">001<" in b else 2
         return web.Response(text=f"<tt:Uri>rtsp://192.168.1.10:554/a?x=1&amp;stream={n}</tt:Uri>")
 
     async def go():
@@ -435,8 +435,24 @@ def test_onvif_stream_urls():
         site = web.TCPSite(runner, "127.0.0.1", 0)
         await site.start()
         port = site._server.sockets[0].getsockname()[1]
-        assert await onvif_media.stream_urls("127.0.0.1", port, "u", "p") == (
-            "rtsp://127.0.0.1:554/a?x=1&stream=0", "rtsp://127.0.0.1:554/a?x=1&stream=1")
+        s = "rtsp://127.0.0.1:554/a?x=1&stream="
+        assert await onvif_media.stream_urls("127.0.0.1", port, "u", "p") == [s + "0", s + "1", s + "2"]
+        import camcheck
+        import cameras
+        real = camcheck.probe
+
+        async def probe(url):
+            assert url.startswith("rtsp://u:p@")
+            return {"ok": not url.endswith("stream=2")}      # the smallest stream gives no video
+
+        camcheck.probe = probe
+        try:
+            c = {"type": "onvif", "host": "127.0.0.1", "onvif_port": port, "username": "u", "password": "p"}
+            got = await cameras.resolve_onvif(c, None, None, None)
+            assert (got["url"], got["sub_url"]) == (s + "0", s + "1")
+            assert (await cameras.resolve_onvif({**got, "sub_url": "x"}, None, None, None))["sub_url"] == "x"
+        finally:
+            camcheck.probe = real
         await runner.cleanup()
 
     asyncio.run(go())
