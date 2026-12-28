@@ -295,3 +295,9 @@ body.mode-single .v-dock { min-width: 0; max-width: 100%; }
 
 /* back: clearly navigation, not a video control */
 .back-btn { background: var(--accent) !important; color: #fff !important; border-color: var(--accent) !important; font-weight: 700; margin-right: 10px; }
+
+.evcard .verdict { display: flex; gap: 6px; padding: 0 8px 8px; }
+.evcard .vbtn { flex: 1; padding: 4px 0; border: 1px solid #555; border-radius: 4px; background: transparent; color: inherit; cursor: pointer; font-size: 13px; }
+.evcard .vbtn.on { background: #444; border-color: #aaa; font-weight: 600; }
+.evcard.v-ok { outline: 2px solid #2e7d32; }
+.evcard.v-fail { outline: 2px solid #c62828; opacity: .75; }

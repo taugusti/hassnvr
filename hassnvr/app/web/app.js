@@ -1121,8 +1121,26 @@ const Video = {
 const Events = {
   init() {
     for (const c of CAMERAS) $("#ev-camera").append(el("option", { value: c.id }, c.name));
-    for (const id of ["#ev-camera", "#ev-label", "#ev-range"]) $(id).onchange = () => this.load();
+    for (const id of ["#ev-camera", "#ev-label", "#ev-range", "#ev-verdict"]) if ($(id)) $(id).onchange = () => this.load();
     $("#ev-refresh").onclick = () => this.load();
+  },
+  // 👍 = correct detection, 👎 = wrong; tapping the chosen one again clears it
+  verdictBar(ev) {
+    const bar = el("div", { class: "verdict" });
+    const mk = (v, txt, tip) => el("button", { class: "vbtn" + (ev.verdict === v ? " on" : ""), title: tip,
+      onclick: async (e) => {
+        e.stopPropagation();
+        const next = ev.verdict === v ? null : v;
+        try {
+          const r = await post(`api/events/${ev.id}/verdict`, { verdict: next });
+          ev.verdict = r.verdict;
+          const card = bar.closest(".evcard");
+          card.classList.remove("v-ok", "v-fail"); if (ev.verdict) card.classList.add("v-" + ev.verdict);
+          bar.replaceWith(this.verdictBar(ev));
+        } catch (err) { alert("Kunne ikke gemme: " + err.message); }
+      } }, txt);
+    bar.append(mk("ok", "👍 Korrekt", "Rigtig detektion"), mk("fail", "👎 Forkert", "Forkert detektion"));
+    return bar;
   },
   async load() {
     const range = +$("#ev-range").value; const now = Date.now() / 1000;
@@ -1135,6 +1153,9 @@ const Events = {
     for (const l of labels) ls.append(el("option", { value: l }, l));
     ls.value = labels.includes(keep) ? keep : "";
     if (ls.value) evs = evs.filter((e) => e.label === ls.value);
+    const vf = $("#ev-verdict") ? $("#ev-verdict").value : "";
+    if (vf === "none") evs = evs.filter((e) => !e.verdict);
+    else if (vf) evs = evs.filter((e) => e.verdict === vf);
     const grid = $("#ev-grid"); grid.innerHTML = "";
     if (!evs.length) { grid.append(el("div", { class: "muted" }, "Ingen hændelser i perioden.")); return; }
     let lastDay = null;
@@ -1142,10 +1163,13 @@ const Events = {
       const d = new Date(ev.start * 1000).toDateString();
       if (d !== lastDay) { grid.append(el("div", { class: "day-head" }, fmtDate(ev.start))); lastDay = d; }
       const img = ev.snapshot ? el("img", { src: "rec/" + ev.snapshot, loading: "lazy" }) : el("div", { class: "noimg" });
-      grid.append(el("div", { class: "evcard", onclick: () => Video.openAt(ev.camera, ev.start - 3) }, img,
+      const card = el("div", { class: "evcard" + (ev.verdict ? " v-" + ev.verdict : ""), "data-ev": ev.id,
+        onclick: () => Video.openAt(ev.camera, ev.start - 3) }, img,
         el("div", { class: "meta" }, el("strong", {}, camName(ev.camera)),
           el("span", { class: "badge", style: `background:${labelColor(ev.label)}` }, ev.label)),
-        el("div", { class: "meta muted" }, el("span", {}, fmtTime(ev.start)), el("span", {}, ev.end ? fmtDur(ev.end - ev.start) : "igangværende"))));
+        el("div", { class: "meta muted" }, el("span", {}, fmtTime(ev.start)), el("span", {}, ev.end ? fmtDur(ev.end - ev.start) : "igangværende")),
+        this.verdictBar(ev));
+      grid.append(card);
     }
   },
 };
@@ -1442,6 +1466,25 @@ async function goLocalIfHome() {
   const go = setTimeout(() => { loc.href = target; }, 3000);
 }
 
+/* Deep link: #play=<camera>@<unix time> (also read from the Home Assistant page around the ingress frame,
+   so a notification can link to /hassio/ingress/<slug>#play=...). Opens that camera's recording there. */
+function deepLink() {
+  const hashes = [location.hash];
+  try { if (window.parent !== window) hashes.push(window.parent.location.hash, window.parent.location.search); } catch (e) {}
+  for (const h of hashes) {
+    const m = /[#?&]play=([\w-]+)@(\d+(?:\.\d+)?)/.exec(h || "");
+    if (m) return { cam: m[1], t: +m[2] };
+  }
+  return null;
+}
+function openDeepLink() {
+  const d = deepLink();
+  if (!d || !CAMERAS.find((c) => c.id === d.cam)) return false;
+  Video.openAt(d.cam, d.t - 5);
+  try { if (window.parent !== window) window.parent.history.replaceState(window.parent.history.state, "", window.parent.location.pathname); } catch (e) {}
+  return true;
+}
+
 /* ---------------- boot ---------------- */
 (async function boot() {
   const [cams, um] = await Promise.all([api("api/cameras").catch(() => []), api("api/ui-mode").catch(() => ({}))]);
@@ -1455,5 +1498,5 @@ async function goLocalIfHome() {
   if (view === "status") view = "cameras";             // Status is now part of Indstillinger
   if (!["video", "events", "cameras"].includes(view)) view = "video";
   show(view === "video" && !CAMERAS.length ? "cameras" : view);
-  goLocalIfHome();
+  if (!openDeepLink()) goLocalIfHome();
 })();

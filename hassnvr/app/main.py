@@ -166,6 +166,8 @@ class App:
             web.get("/api/status", self.api_status),
             web.get("/api/segments", self.api_segments),
             web.get("/api/events", self.api_events),
+            web.post("/api/events/{id}/verdict", self.api_event_verdict),
+            web.get("/api/events/near", self.api_event_near),
             web.get("/api/hours", self.api_hours),
             web.get("/api/coverage", self.api_coverage),
             web.get("/api/frame", self.api_frame),
@@ -305,6 +307,29 @@ class App:
         end = float(req.query.get("end", time.time()))
         limit = min(int(req.query.get("limit", 500)), 2000)
         return web.json_response(self.store.events(cam, start, end, limit))
+
+    async def api_event_verdict(self, req: web.Request) -> web.Response:
+        """Mark an event as correct ("ok") or wrong ("fail"); null clears the mark."""
+        try:
+            ev_id = int(req.match_info["id"])
+            body = await req.json()
+        except (ValueError, json.JSONDecodeError):
+            return web.json_response({"error": "bad request"}, status=400)
+        verdict = body.get("verdict")
+        if verdict not in ("ok", "fail", None):
+            return web.json_response({"error": "verdict must be ok, fail or null"}, status=400)
+        if not self.store.set_verdict(ev_id, verdict, time.time()):
+            return web.json_response({"error": "no such event"}, status=404)
+        LOG.info("event %s marked %s", ev_id, verdict)
+        return web.json_response(self.store.event(ev_id))
+
+    async def api_event_near(self, req: web.Request) -> web.Response:
+        try:
+            cam, t = req.query["camera"], float(req.query["t"])
+        except (KeyError, ValueError):
+            return web.json_response({"error": "camera and t required"}, status=400)
+        ev = self.store.event_near(cam, t, float(req.query.get("window", 120)))
+        return web.json_response(ev or {}, status=200 if ev else 404)
 
     async def api_coverage(self, req: web.Request) -> web.Response:
         start, end = float(req.query.get("start", 0)), float(req.query.get("end", time.time()))

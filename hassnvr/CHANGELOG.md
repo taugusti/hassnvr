@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.16.0
+- Events can be marked 👍 Korrekt / 👎 Forkert on the Hændelser page (tap again to clear). Stored with the event (`verdict`, `verdict_ts`); new filter "Ikke markeret / Korrekt / Forkert". API: `POST api/events/<id>/verdict {"verdict": "ok"|"fail"|null}`, `GET api/events/near?camera=&t=`.
+- Deep link `#play=<camera>@<unix time>` opens that camera's recording 5 s before the time. Also read from the Home Assistant page around the ingress frame, so a notification can link to `/hassio/ingress/<slug>#play=...`.
+
 ## 0.15.2
 - Camera cards no longer show ffmpeg's harmless warnings in red ("Non-monotonic DTS … changing to …" = a timestamp one tick out of order that ffmpeg corrects; "RTP: … bad cseq" = an unexpected RTSP keep-alive answer). They are counted, not shown. A red line now only appears while a camera is actually not recording, with the reason it stopped. Restarts show as "genstartet N×, sidst <tid>" with the reason on hover; watchdog reasons in Danish.
 

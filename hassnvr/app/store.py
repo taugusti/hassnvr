@@ -38,6 +38,10 @@ class Store:
         with self._lock:
             self._db.execute("PRAGMA journal_mode=WAL")
             self._db.executescript(SCHEMA)
+            cols = {r[1] for r in self._db.execute("PRAGMA table_info(events)").fetchall()}
+            if "verdict" not in cols:      # 0.16.0: ok/fejl-markering af hændelser
+                self._db.execute("ALTER TABLE events ADD COLUMN verdict TEXT")
+                self._db.execute("ALTER TABLE events ADD COLUMN verdict_ts REAL")
 
     def _q(self, sql: str, args=()):
         with self._lock:
@@ -118,6 +122,21 @@ class Store:
 
     def set_snapshot(self, ev_id: int, path: str) -> None:
         self._x("UPDATE events SET snapshot=? WHERE id=?", (path, ev_id))
+
+    def set_verdict(self, ev_id: int, verdict: str | None, ts: float) -> bool:
+        """verdict: 'ok', 'fail' or None (unmarked). Returns False if the event does not exist."""
+        return self._x("UPDATE events SET verdict=?, verdict_ts=? WHERE id=?",
+                       (verdict, ts if verdict else None, ev_id)) > 0
+
+    def event(self, ev_id: int) -> dict | None:
+        rows = self._q("SELECT * FROM events WHERE id=?", (ev_id,))
+        return rows[0] if rows else None
+
+    def event_near(self, camera: str, t: float, window: float = 120.0) -> dict | None:
+        """The event of a camera whose start is closest to t (within window seconds)."""
+        rows = self._q("SELECT * FROM events WHERE camera=? AND start BETWEEN ? AND ? ORDER BY ABS(start-?) LIMIT 1",
+                       (camera, t - window, t + window, t))
+        return rows[0] if rows else None
 
     def events(self, camera: str | None, start: float, end: float, limit: int = 500) -> list[dict]:
         if camera:
