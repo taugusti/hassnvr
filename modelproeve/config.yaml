@@ -1,0 +1,20 @@
+name: hassnvr modelprøve
+version: "0.1.0"
+slug: modelproeve
+description: Midlertidig prøve - måler en person- og dyremodel på denne maskine. Ændrer intet i hassnvr og kan afinstalleres bagefter.
+url: https://github.com/taugusti/hassnvr
+arch:
+  - amd64
+  - aarch64
+startup: once
+boot: manual
+init: false
+ingress: true
+ingress_port: 8098
+panel_admin: true
+map:
+  - media:ro
+options:
+  threads: 2
+schema:
+  threads: int(1,4)
