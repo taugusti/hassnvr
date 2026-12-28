@@ -15,8 +15,8 @@ import time
 import aiohttp
 
 LOG = logging.getLogger("plates")
-CORE = "http://supervisor/core/api"
-PICTURE_DIR = "/media/nummerplader"          # HA reads them as media-source://media_source/local/nummerplader/…
+CORE = os.environ.get("HASSNVR_SUPERVISOR", "http://supervisor") + "/core/api"
+PICTURE_DIR = os.environ.get("HASSNVR_PLATE_DIR", "/media/nummerplader")         # HA reads them as media-source://media_source/local/nummerplader/…
 KEEP_DAYS = 30
 QUIET = 20            # seconds: a new check for the same camera at most this often
 MAX_PARALLEL = 3

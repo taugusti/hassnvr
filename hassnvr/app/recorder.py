@@ -16,8 +16,8 @@ from settings import Camera
 from store import Store
 
 LOG = logging.getLogger("recorder")
-CACHE_DISK = "/var/cache/hassnvr"      # the container disk, not part of backups
-CACHE_RAM = "/tmp/hassnvr-cache"      # /tmp is memory (tmpfs: true in config.yaml)
+CACHE_DISK = os.environ.get("HASSNVR_CACHE", "/var/cache/hassnvr")   # the container disk, not part of backups
+CACHE_RAM = os.environ.get("HASSNVR_CACHE", "/tmp/hassnvr-cache")     # /tmp is memory (tmpfs: true in config.yaml)
 CACHE_ROOT = CACHE_DISK
 CACHE_LIMIT_BYTES = 4 * 1024**3  # across all cameras
 STALL_SECONDS = 45

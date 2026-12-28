@@ -18,7 +18,7 @@ from settings import Settings
 from store import Store
 
 LOG = logging.getLogger("ha_events")
-WS_URL = "http://supervisor/core/websocket"
+WS_URL = os.environ.get("HASSNVR_SUPERVISOR", "http://supervisor") + "/core/websocket"
 ACTIVE = {"on", "detected", "home", "open", "true"}
 BRIDGE_EVENT = "onvif_ai_bridge_ai"
 

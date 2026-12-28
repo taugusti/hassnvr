@@ -1,0 +1,111 @@
+"""F. Indstillinger"""
+import time
+
+from conftest import api, fake, wait_for, colour_is, NEW_HOST
+
+
+def card(pg, cid):
+    return pg.js("(id) => { const c = document.querySelector(`.camcard[data-id='${id}']`); return c ? c.innerText : null; }", cid)
+
+
+def test_f1(page):
+    """F1 Versionsnummer øverst, Visning for mig (Enkel/Avanceret), lager med bjælke"""
+    pg = page().open("cameras", 2500)
+    txt = pg.js("$('#sys-summary').innerText")
+    assert txt.strip().startswith("hassnvr acceptance"), txt[:80]
+    assert "Visning for mig" in txt and "Enkel" in txt and "Avanceret" in txt
+    assert pg.js("document.querySelector('input[name=uimode][value=advanced]').checked")
+    assert "Lager" in txt and pg.js("!!document.querySelector('#sys-summary .bar div')")
+
+
+def test_f2(page):
+    """F2 Kamerakort med billede, navn, IP, type, codec og optagestatus; Offline med fejl i rødt"""
+    pg = page().open("cameras", 4000)
+    have = card(pg, "have")
+    assert "Have" in have and "127.0.0.2" in have and "hikvision" in have and "H264 640×360" in have and "optager" in have, have
+    assert pg.js("document.querySelector(\".camcard[data-id='have'] img\").naturalWidth") > 0
+    off = card(pg, "offline")
+    assert "❌" in off, off
+    assert pg.js("!!document.querySelector(\".camcard[data-id='offline'] .bad\")")
+    assert not pg.js("!!document.querySelector(\".camcard[data-id='dor'] .rec .bad\")")
+
+
+def test_f3(page):
+    """F3 Tilføj kamera: Vis billede viser billedet, Gem gemmer og kameraet kommer på væggen"""
+    pg = page().open("cameras", 2500)
+    pg.p.click("#cam-add")
+    pg.p.fill("#f-name", "Nyt")
+    pg.p.fill("#f-host", NEW_HOST)
+    pg.p.select_option("#f-type", "hikvision")
+    pg.p.fill("#f-password", "test")
+    pg.p.click("#f-test")
+    pg.p.wait_for_selector("#f-result img", timeout=20000)
+    assert "Forbindelse OK" in pg.js("$('#f-result').innerText")
+    assert colour_is(pg.js("__colour(document.querySelector('#f-result img'))"), "nyt")
+    pg.p.click("#f-save")
+    wait_for(lambda: any(c["id"] == "nyt" for c in api("api/cameras")), 30, what="gemt")
+    wait_for(lambda: next(c for c in api("api/cameras") if c["id"] == "nyt")["recorder"]["state"] == "recording", 30,
+             what="optager")
+    pg.js("show('video')"); pg.wait(5000)
+    rgb = pg.js("__colour(document.querySelector(\"#wall .tile[data-id='nyt'] img\"))")
+    assert colour_is(rgb, "nyt"), rgb
+
+
+def test_f4(page):
+    """F4 Ret kamera (navn) slår igennem uden at de andre kameraer holder op med at optage"""
+    before = {c["id"]: c["recorder"].get("restarts", 0) for c in api("api/cameras")}
+    pg = page().open("cameras", 2500)
+    pg.p.click(".camcard[data-id='nyt']"); pg.wait(500)
+    pg.p.fill("#f-name", "Nyt 2")
+    pg.p.click("#f-save")
+    wait_for(lambda: any(c["name"] == "Nyt 2" for c in api("api/cameras")), 30, what="omdøbt")
+    time.sleep(3)
+    after = {c["id"]: c for c in api("api/cameras")}
+    for cid in ("have", "dor"):
+        assert after[cid]["recorder"]["state"] == "recording"
+        assert after[cid]["recorder"].get("restarts", 0) == before[cid], cid
+
+
+def test_f5(page):
+    """F5 To kameraer med samme IP afvises med en forståelig besked"""
+    pg = page().open("cameras", 2500)
+    pg.p.click("#cam-add")
+    pg.p.fill("#f-name", "Dublet")
+    pg.p.fill("#f-host", "127.0.0.2")
+    pg.p.fill("#f-password", "test")
+    pg.p.click("#f-save"); pg.wait(6000)
+    msg = pg.js("$('#f-result').innerText")
+    assert "127.0.0.2" in msg or "allerede" in msg.lower() or "samme" in msg.lower(), msg
+    assert not any(c["name"] == "Dublet" for c in api("api/cameras"))
+
+
+def test_f6(page):
+    """F6 Slet kamera fjerner det fra væggen og listen"""
+    pg = page().open("cameras", 2500)
+    pg.p.click(".camcard[data-id='nyt']"); pg.wait(500)
+    pg.p.click("#f-delete")                       # the confirm() is answered yes by the test page
+    wait_for(lambda: not any(c["id"] == "nyt" for c in api("api/cameras")), 20, what="slettet")
+    pg.wait(1000)
+    assert card(pg, "nyt") is None
+    pg.js("show('video')"); pg.wait(1500)
+    assert not pg.js("!!document.querySelector(\"#wall .tile[data-id='nyt']\")")
+
+
+def test_f7(world):
+    """F7 Kodeord sendes aldrig tilbage til browseren"""
+    import json
+    raw = json.dumps(api("api/config/cameras")) + json.dumps(api("api/cameras")) + json.dumps(api("api/status"))
+    assert "password\": \"" not in raw.replace("has_password", "")
+    assert "test@" not in raw and ":test" not in raw
+
+
+def test_f8(page):
+    """F8 Mister NVR'en forbindelsen til HA's hændelser, vises en rød advarsel øverst"""
+    fake("/_test/ws", {"down": True})
+    try:
+        wait_for(lambda: not api("api/status")["events"]["connected"], 40, what="afbrudt")
+        pg = page().open("cameras", 2500)
+        assert "ingen hændelser fra Home Assistant" in pg.js("$('#sys-summary').innerText")
+    finally:
+        fake("/_test/ws", {"down": False})
+    wait_for(lambda: api("api/status")["events"]["connected"], 90, 2, "forbundet igen")

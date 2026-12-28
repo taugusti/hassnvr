@@ -16,8 +16,8 @@ import aiohttp
 from settings import Settings, host_of
 
 LOG = logging.getLogger("camcheck")
-STATE_FILE = "/data/camcheck.json"
-NOTIFY_URL = "http://supervisor/core/api/services/persistent_notification/create"
+STATE_FILE = os.path.join(os.environ.get("HASSNVR_DATA", "/data"), "camcheck.json")
+NOTIFY_URL = os.environ.get("HASSNVR_SUPERVISOR", "http://supervisor") + "/core/api/services/persistent_notification/create"
 NOTIFICATION_ID = "hassnvr_cameras"
 
 

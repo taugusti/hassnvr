@@ -756,7 +756,7 @@ async def amain(options_path: str) -> None:
     with open(options_path, encoding="utf-8") as fh:
         options = json.load(fh)
     logging.getLogger().setLevel(str(options.get("log_level", "info")).upper())
-    data_dir = "/data" if os.path.isdir("/data") else "/tmp"
+    data_dir = os.environ.get("HASSNVR_DATA") or ("/data" if os.path.isdir("/data") else "/tmp")
     app = App(options, data_dir)
     cfg = app.cfg
     if not cfg.cameras:

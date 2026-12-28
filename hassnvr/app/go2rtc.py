@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import logging
 
@@ -11,7 +12,7 @@ from settings import Settings
 LOG = logging.getLogger("go2rtc")
 API = "http://127.0.0.1:1984"
 RTSP = "rtsp://127.0.0.1:8554"
-CONFIG = "/tmp/go2rtc.yaml"
+CONFIG = os.environ.get("HASSNVR_GO2RTC_CONFIG", "/tmp/go2rtc.yaml")
 
 
 def build_config(settings: Settings) -> dict:

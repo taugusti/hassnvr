@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.18.1
+- Acceptance test (`tests/acceptance`, readable spec in `SPEC.md`): starts the whole NVR with sample videos instead of cameras, a stand-in Home Assistant and stand-in ONVIF/Foscam cameras, and checks every view and function in a browser (pc and phone). Run before each release; checked on the real system after each installation (`smoke_prod.md`).
+- Fixed: a link straight to the NVR page with `#play=<camera>@<time>` opened the wall instead of the recording (it only worked through the Home Assistant page around it).
+- Paths and addresses can be overridden with environment variables for the test; no change in the add-on.
+
 ## 0.18.0
 - The motion sensitivity of a Foscam or ONVIF camera can be read and set on the camera page (Indstillinger → click the camera). It is stored in the camera itself. API: `GET/POST api/config/cameras/<id>/motion {"sensitivity": …}`.
 

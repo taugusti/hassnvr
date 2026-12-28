@@ -1,0 +1,64 @@
+#!/usr/bin/env python3
+"""Stand-in for go2rtc in the acceptance test: the parts of its API hassnvr uses.
+ - PUT/DELETE /api/streams   (accepted)
+ - GET /api/frame.jpeg?src=  (a picture from the stream's sample video)
+ - GET /api/ws?src=          (MSE: {"type":"mse"} → codec answer → fragmented MP4 of the sample, real time)
+RTSP (:8554) is not served – the ffmpeg shim reads the sample files directly instead."""
+import asyncio, json, os, sys
+from aiohttp import web
+
+MAP = json.load(open(os.environ["HASSNVR_TEST_MAP"]))
+
+
+def sample(src):
+    name = (src or "").split("#")[0]
+    return MAP["stream"].get(name) or MAP["stream"].get(name.replace("_h264", "").replace("_sub", ""))
+
+
+async def streams(req):
+    return web.json_response({})
+
+
+async def frame(req):
+    f = sample(req.query.get("src"))
+    if not f:
+        return web.Response(status=404)
+    p = await asyncio.create_subprocess_exec("/usr/bin/ffmpeg", "-loglevel", "error", "-ss", "1", "-i", f,
+                                             "-frames:v", "1", "-f", "mjpeg", "pipe:1", stdout=asyncio.subprocess.PIPE)
+    out, _ = await p.communicate()
+    return web.Response(body=out, content_type="image/jpeg")
+
+
+async def ws(req):
+    f = sample(req.query.get("src"))
+    w = web.WebSocketResponse()
+    await w.prepare(req)
+    async for msg in w:
+        if msg.type != web.WSMsgType.TEXT:
+            continue
+        d = json.loads(msg.data)
+        if d.get("type") != "mse" or not f:
+            continue
+        await w.send_str(json.dumps({"type": "mse", "value": 'video/mp4; codecs="avc1.640029"'}))
+        p = await asyncio.create_subprocess_exec(
+            "/usr/bin/ffmpeg", "-hide_banner", "-loglevel", "error", "-re", "-stream_loop", "-1", "-i", f,
+            "-c:v", "libx264", "-preset", "ultrafast", "-tune", "zerolatency", "-profile:v", "high", "-level", "4.1",
+            "-g", "10", "-pix_fmt", "yuv420p", "-an", "-movflags", "frag_keyframe+empty_moov+default_base_moof",
+            "-f", "mp4", "pipe:1", stdout=asyncio.subprocess.PIPE)
+        try:
+            while not w.closed:
+                c = await p.stdout.read(32768)
+                if not c:
+                    break
+                await w.send_bytes(c)
+        except (ConnectionError, RuntimeError):
+            pass                                   # the browser closed the stream
+        finally:
+            p.kill()
+    return w
+
+
+app = web.Application()
+app.add_routes([web.put("/api/streams", streams), web.delete("/api/streams", streams),
+                web.get("/api/streams", streams), web.get("/api/frame.jpeg", frame), web.get("/api/ws", ws)])
+web.run_app(app, host="127.0.0.1", port=1984, print=None)

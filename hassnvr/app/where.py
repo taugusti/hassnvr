@@ -19,8 +19,8 @@ import time
 import aiohttp
 
 LOG = logging.getLogger("where")
-CORE = "http://supervisor/core/api"
-WS = "http://supervisor/core/websocket"
+CORE = os.environ.get("HASSNVR_SUPERVISOR", "http://supervisor") + "/core/api"
+WS = os.environ.get("HASSNVR_SUPERVISOR", "http://supervisor") + "/core/websocket"
 LOOKUP = ["https://api.ipify.org", "https://checkip.amazonaws.com"]
 REFRESH = 900
 

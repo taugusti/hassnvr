@@ -1516,8 +1516,7 @@ function deepLink() {
   }
   return null;
 }
-function openDeepLink() {
-  const d = deepLink();
+function openDeepLink(d = deepLink()) {
   if (!d || !CAMERAS.find((c) => c.id === d.cam)) return false;
   Video.openAt(d.cam, d.t - 5);
   try { if (window.parent !== window) window.parent.history.replaceState(window.parent.history.state, "", window.parent.location.pathname); } catch (e) {}
@@ -1529,6 +1528,7 @@ function openDeepLink() {
   const [cams, um] = await Promise.all([api("api/cameras").catch(() => []), api("api/ui-mode").catch(() => ({}))]);
   CAMERAS = cams;
   applyUiMode(um.mode);
+  const link = deepLink();                             // before show() rewrites the hash
   Video.init();
   Events.init();
   Cams.init();
@@ -1537,5 +1537,5 @@ function openDeepLink() {
   if (view === "status") view = "cameras";             // Status is now part of Indstillinger
   if (!["video", "events", "cameras"].includes(view)) view = "video";
   show(view === "video" && !CAMERAS.length ? "cameras" : view);
-  if (!openDeepLink()) goLocalIfHome();
+  if (!openDeepLink(link)) goLocalIfHome();
 })();
