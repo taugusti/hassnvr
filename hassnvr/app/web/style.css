@@ -296,8 +296,10 @@ body.mode-single .v-dock { min-width: 0; max-width: 100%; }
 /* back: clearly navigation, not a video control */
 .back-btn { background: var(--accent) !important; color: #fff !important; border-color: var(--accent) !important; font-weight: 700; margin-right: 10px; }
 
-.evcard .verdict { display: flex; gap: 6px; padding: 0 8px 8px; }
-.evcard .vbtn { flex: 1; padding: 4px 0; border: 1px solid #555; border-radius: 4px; background: transparent; color: inherit; cursor: pointer; font-size: 13px; }
-.evcard .vbtn.on { background: #444; border-color: #aaa; font-weight: 600; }
+.v-verdict { position: absolute; right: 10px; bottom: 10px; z-index: 4; display: flex; gap: 6px; align-items: center;
+  background: rgba(0,0,0,.6); padding: 4px 6px; border-radius: 6px; }
+.v-verdict .vbtn { font-size: 20px; padding: 2px 10px; border: 1px solid #777; border-radius: 4px; background: transparent; color: inherit; cursor: pointer; opacity: .75; }
+.v-verdict .vbtn.on { background: #555; border-color: #ddd; opacity: 1; }
+body.rot .v-verdict { right: auto; left: 10px; }
 .evcard.v-ok { outline: 2px solid #2e7d32; }
 .evcard.v-fail { outline: 2px solid #c62828; opacity: .75; }

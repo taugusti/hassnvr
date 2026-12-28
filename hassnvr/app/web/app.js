@@ -959,7 +959,32 @@ const Video = {
     }
     this.updateTitle();
   },
+  // 👍/👎 on the picture while an event of this camera is playing (tap the chosen one again to clear it)
+  verdictUpdate() {
+    const box = $("#v-verdict");
+    if (!box) return;
+    const t = this.cur();
+    const ev = this.mode === "single" && !this.live
+      ? this.events.find((e) => e.camera === this.cam && t >= e.start - 5 && t <= (e.end || e.start) + 10) : null;
+    if (!ev) { box.classList.add("hidden"); box.dataset.ev = ""; return; }
+    if (box.dataset.ev === String(ev.id) && box.dataset.v === String(ev.verdict || "")) { box.classList.remove("hidden"); return; }
+    box.dataset.ev = ev.id; box.dataset.v = ev.verdict || "";
+    box.innerHTML = "";
+    const mk = (v, txt, tip) => el("button", { class: "vbtn" + (ev.verdict === v ? " on" : ""), title: tip,
+      onclick: async (e) => {
+        e.stopPropagation();
+        try {
+          const r = await post(`api/events/${ev.id}/verdict`, { verdict: ev.verdict === v ? null : v });
+          ev.verdict = r.verdict;
+        } catch (err) { alert("Kunne ikke gemme: " + err.message); }
+        this.verdictUpdate();
+      } }, txt);
+    box.append(el("span", { class: "badge", style: `background:${labelColor(ev.label)}` }, ev.label),
+      mk("ok", "👍", "Rigtig detektion"), mk("fail", "👎", "Forkert detektion"));
+    box.classList.remove("hidden");
+  },
   highlight() {
+    this.verdictUpdate();
     const t = this.cur();
     if (!$("#v-evlist")) return;
     for (const r of $("#v-evlist").querySelectorAll(".evrow")) {
@@ -1124,24 +1149,6 @@ const Events = {
     for (const id of ["#ev-camera", "#ev-label", "#ev-range", "#ev-verdict"]) if ($(id)) $(id).onchange = () => this.load();
     $("#ev-refresh").onclick = () => this.load();
   },
-  // 👍 = correct detection, 👎 = wrong; tapping the chosen one again clears it
-  verdictBar(ev) {
-    const bar = el("div", { class: "verdict" });
-    const mk = (v, txt, tip) => el("button", { class: "vbtn" + (ev.verdict === v ? " on" : ""), title: tip,
-      onclick: async (e) => {
-        e.stopPropagation();
-        const next = ev.verdict === v ? null : v;
-        try {
-          const r = await post(`api/events/${ev.id}/verdict`, { verdict: next });
-          ev.verdict = r.verdict;
-          const card = bar.closest(".evcard");
-          card.classList.remove("v-ok", "v-fail"); if (ev.verdict) card.classList.add("v-" + ev.verdict);
-          bar.replaceWith(this.verdictBar(ev));
-        } catch (err) { alert("Kunne ikke gemme: " + err.message); }
-      } }, txt);
-    bar.append(mk("ok", "👍 Korrekt", "Rigtig detektion"), mk("fail", "👎 Forkert", "Forkert detektion"));
-    return bar;
-  },
   async load() {
     const range = +$("#ev-range").value; const now = Date.now() / 1000;
     const params = { start: now - range, end: now, limit: 1000 };
@@ -1167,8 +1174,8 @@ const Events = {
         onclick: () => Video.openAt(ev.camera, ev.start - 3) }, img,
         el("div", { class: "meta" }, el("strong", {}, camName(ev.camera)),
           el("span", { class: "badge", style: `background:${labelColor(ev.label)}` }, ev.label)),
-        el("div", { class: "meta muted" }, el("span", {}, fmtTime(ev.start)), el("span", {}, ev.end ? fmtDur(ev.end - ev.start) : "igangværende")),
-        this.verdictBar(ev));
+        el("div", { class: "meta muted" }, el("span", {}, fmtTime(ev.start)),
+          el("span", {}, (ev.verdict === "ok" ? "👍 " : ev.verdict === "fail" ? "👎 " : "") + (ev.end ? fmtDur(ev.end - ev.start) : "igangværende"))));
       grid.append(card);
     }
   },

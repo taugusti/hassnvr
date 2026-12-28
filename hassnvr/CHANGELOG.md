@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.16.1
+- 👍/👎 moved from the event cards to the video: while an enlarged camera plays one of its events, the event's label and 👍/👎 show in the lower right corner of the picture. The event cards show the mark (👍/👎 and a green/red frame) and keep the filter.
+
 ## 0.16.0
 - Events can be marked 👍 Korrekt / 👎 Forkert on the Hændelser page (tap again to clear). Stored with the event (`verdict`, `verdict_ts`); new filter "Ikke markeret / Korrekt / Forkert". API: `POST api/events/<id>/verdict {"verdict": "ok"|"fail"|null}`, `GET api/events/near?camera=&t=`.
 - Deep link `#play=<camera>@<unix time>` opens that camera's recording 5 s before the time. Also read from the Home Assistant page around the ingress frame, so a notification can link to `/hassio/ingress/<slug>#play=...`.
