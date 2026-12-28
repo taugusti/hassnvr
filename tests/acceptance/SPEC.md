@@ -175,6 +175,10 @@ ONVIF-kameraets bevægelsesalarm via en HA-sensor). Det dækkes af K3, K11 og K1
 
 ---
 
+## AI-detektoren (NUC)
+AI-detektoren har sin egen accepttest i repoet `taugusti/hassnvr-AIdetektor` (`tests/acceptance/SPEC.md`, punkterne
+NA–ND og røgtest L-N1–L-N10). Her i hassnvr testes kun det, hassnvr ser af den: almindelige HA-sensorer (G1, K12).
+
 ## Del 2 – røgtest på det rigtige system (efter installation)
 
 Se `smoke_prod.md`. Køres på begge Home Assistant-systemer, hvor hassnvr er installeret (Omøvænget og
