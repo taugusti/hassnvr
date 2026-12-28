@@ -23,6 +23,7 @@ One camera connection is shared by recording, live view and snapshots (go2rtc).
 | `max_disk_percent` | Delete the oldest recordings when the share is fuller than this. |
 | `segment_seconds` | Length of each recorded file. |
 | `cache_in_ram` | Keep recordings in memory until they are moved to the share. Use it when Home Assistant runs from an SD card. |
+| `set_camera_clock` | Check each camera's clock once an hour and set it when it is more than 5 s wrong (default on). For cameras without internet. |
 | `pre_event_seconds` / `post_event_seconds` | For `record: events` cameras: how much to keep around events. |
 | `default_username` / `default_password` | Camera login used when a camera has none of its own. |
 

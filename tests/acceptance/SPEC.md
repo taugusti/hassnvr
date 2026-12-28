@@ -196,6 +196,14 @@ ONVIF-kameraets bevægelsesalarm via en HA-sensor). Det dækkes af K3, K11 og K1
 - **K8** [manuel] `cache_in_ram` slået til (Vemmingbund, SD-kort): optagelser kommer stadig på lageret, og
   hukommelsen fyldes ikke op (tjekkes i røgtesten på Vemmingbund).
 
+### N. Kameraernes ur (tiden i billedet)
+- **N1** [auto] Et Foscam-kamera uden internet, hvis ur er flere år bagud, får selv den rigtige tid; dato- og tidsformat
+  bevares.
+- **N2** [auto] ONVIF-kamera: et ur der går over 5 s forkert rettes, et ur der passer røres ikke.
+- **N3** [auto] Kamerakortet viser hvornår uret er sat, og hvor meget det gik forkert.
+- **N4** [auto] Beholder kameraet ikke tiden, vises det på kortet, og optagelsen fortsætter.
+- **N5** [manuel] Tiden i selve billedet er rigtig på hver kameratype (røgtest L15), også efter skift til sommertid.
+
 ---
 
 ## AI-detektoren (NUC)
@@ -213,5 +221,6 @@ kamera-AI er forbundet, nye optagelser de sidste 5 min, et klip kan hentes, inge
 - 2026-12-28: M1–M7 (kun Kameraer skifter til lokal adresse).
 - 2026-12-28: K11–K13 (Vemmingbund uden AI-detektor, kodeord i RTSP-adressen).
 - 2026-12-28: I6–I9 (zoom fylder skærmen på pc og telefon, portræt og liggende). K dækker Vemmingbund-ændringerne i 0.17.0–0.18.0.
+- 2026-12-28: N1–N5 og L15 (kameraernes ur, 0.21.0).
 - 2026-12-28: K14–K18 og L14 (blinde zoner, 0.19.0). D3 måler nu inde i én optagelse; den fejlede tilfældigt ved filskift
   (også i 0.18.2). Filskiftet testes i D4.

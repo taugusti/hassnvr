@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.21.0
+- The cameras' own clocks (the time printed in the picture) are kept right: once an hour each camera's clock is read, and set from Home Assistant's clock when it is more than 5 seconds wrong. Meant for cameras without internet, which cannot use a time server; summer time is handled. Foscam through its own interface, all other types over ONVIF. A camera whose clock is right is not touched. The camera card shows when a clock was set or why it could not be. Switch off with the option `set_camera_clock`.
+- API: `GET api/config/cameras/<id>/clock` reads the clock, `POST` also sets it if it is wrong.
+
 ## 0.20.0
 - At home over Nabu Casa, only the NVR moves to the local network – not the whole of Home Assistant. Before, the whole tab moved to Home Assistant's internal address, which stopped working when you left the house. Now the Kameraer page opens itself alone on the add-on's own port on the local network (`http://<HA's address>:8098`); other Home Assistant pages, tabs and the HA app stay where they are. When the local address stops answering (you left the house), the page goes back to the Nabu Casa address by itself; a "Home Assistant" button takes you back too.
 - Port 8098 needs a login cookie, which can only be had with a one-time ticket (valid 60 s) from the Kameraer page inside Home Assistant. The cookie (HttpOnly, 30 days) carries the Home Assistant user, so Enkel/Avanceret follows along.

@@ -95,6 +95,7 @@ class Settings:
     plate_todo: str = "todo.nummerplader"
     plate_own_entity: str = "input_text.egne_nummerplader"
     cache_in_ram: bool = False
+    set_camera_clock: bool = True
 
 
 def load(path: str) -> Settings:
@@ -182,5 +183,6 @@ def from_dict(raw: dict) -> Settings:
         plate_todo=raw.get("plate_todo") or "todo.nummerplader",
         plate_own_entity=raw.get("plate_own_entity") or "input_text.egne_nummerplader",
         cache_in_ram=bool(raw.get("cache_in_ram", False)),
+        set_camera_clock=raw.get("set_camera_clock") is not False,
         cameras=cams,
     )

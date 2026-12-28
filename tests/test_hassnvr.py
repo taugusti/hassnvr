@@ -550,3 +550,70 @@ def test_onvif_active_cells_packing():
         for p in (0.02, 0.5, 0.98):
             c = "".join("1" if rnd.random() < p else "0" for _ in range(cols * rows))
             assert om.unpack_cells(om.pack_cells(c), cols, rows) == c
+
+
+def test_camera_clocks(monkeypatch=None):
+    import re as _re
+    import time as _t
+    from datetime import datetime, timezone
+    from types import SimpleNamespace as NS
+    from aiohttp import web
+    import clock
+    assert _re.fullmatch(r"GMT[+-]\d\d:\d\d", clock.fixed_tz()) and clock.posix_tz()
+    old = os.environ.get("TZ")
+    os.environ["TZ"] = "Europe/Copenhagen"
+    try:
+        assert clock.posix_tz() == "CET-1CEST,M3.5.0,M10.5.0/3"
+    finally:
+        os.environ.pop("TZ") if old is None else os.environ.__setitem__("TZ", old)
+    assert [clock.human(x) for x in (-4, 61, 3600, -7300, 86400 * 2, 173000000)] == [
+        "4 sekunder", "1 minut", "1 time", "2 timer", "2 dage", "5 år"]
+    # an ONVIF camera with picky habits: strict = refuses a login not matching its own clock,
+    # mixes = takes the "UTC" time it is given as local time and shows no change for the time zone
+    st = {"off": -7200.0, "strict": True, "mixes": False, "sets": []}
+
+    def fields(d):
+        return (f"<tt:Time><tt:Hour>{d.hour}</tt:Hour><tt:Minute>{d.minute}</tt:Minute><tt:Second>{d.second}</tt:Second></tt:Time>"
+                f"<tt:Date><tt:Year>{d.year}</tt:Year><tt:Month>{d.month}</tt:Month><tt:Day>{d.day}</tt:Day></tt:Date>")
+
+    async def h(req):
+        b = await req.text()
+        now = _t.time() + st["off"]
+        if "GetSystemDateAndTime" in b:
+            return web.Response(text="<tt:DateTimeType>NTP</tt:DateTimeType><tt:UTCDateTime>" + fields(datetime.fromtimestamp(now, timezone.utc))
+                                + "</tt:UTCDateTime><tt:LocalDateTime>" + fields(datetime.fromtimestamp(now)) + "</tt:LocalDateTime>")
+        created = datetime.strptime(_re.search(r"Created>([^<]+)<", b).group(1), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc).timestamp()
+        if st["strict"] and abs(created - now) > 60:
+            return web.Response(status=400, text="<s:Text>not authorized</s:Text>")
+        g = lambda k: int(_re.search(rf"<tt:{k}>(\d+)<", b).group(1))  # noqa: E731
+        d = datetime(g("Year"), g("Month"), g("Day"), g("Hour"), g("Minute"), g("Second"))
+        st["sets"].append(_re.search(r"TZ>([^<]+)<", b).group(1))
+        st["off"] = (d if st["mixes"] else d.replace(tzinfo=timezone.utc)).timestamp() - _t.time()
+        return web.Response(text="<ok/>")
+
+    async def go():
+        app = web.Application()
+        app.router.add_post("/onvif/device_service", h)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+        cam = NS(id="a", name="A", type="onvif", url="rtsp://u:p@127.0.0.1/x", onvif_port=port)
+        c = clock.Clocks(lambda: [cam], lambda: True)
+        r = await c.check(cam, change=False)
+        assert r["state"] == "wrong" and not st["sets"] and abs(r["drift"] + 7200) < 3        # only reading
+        r = await c.check(cam)
+        assert r["state"] == "ok" and len(st["sets"]) == 1 and abs(st["off"]) < 3, (r, st)
+        await c.check(cam)
+        assert len(st["sets"]) == 1                                                           # right: not touched
+        st.update(off=900.0, mixes=True, strict=False, sets=[])
+        r = await c.check(cam)
+        assert r["state"] == "ok" and abs(st["off"]) < 3, (r, st)
+        assert len(st["sets"]) == (1 if _t.localtime().tm_gmtoff == 0 else 3), st
+        await runner.cleanup()
+        r = await c.check(cam)
+        assert r["state"] == "fejl" and "svarer ikke" in r["error"]
+        assert c.public("a")["error"] and "raw" not in c.public("a")
+
+    asyncio.run(go())

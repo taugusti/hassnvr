@@ -1513,7 +1513,16 @@ const Status = {
       `<span class="muted">${c.segments} segmenter, ${fmtBytes(c.bytes)}${c.last ? ` · seneste ${age < 86400 ? fmtTime(c.last) : new Date(c.last * 1000).toLocaleDateString("da-DK")}` : ""}</span>` +
       (r.last_error ? `<br><span class="bad">${r.last_error}</span>` : "") +
       (c.camera_ai ? (c.camera_ai.state === "fejl" ? `<br><span class="bad">${c.camera_ai.source || "kamera-AI"}: ${c.camera_ai.error}</span>`
-        : `<br><span class="muted">${c.camera_ai.source || "kamera-AI"}: ${c.camera_ai.state}${c.camera_ai.motion ? " – bevægelse nu" : ""}</span>`) : "");
+        : `<br><span class="muted">${c.camera_ai.source || "kamera-AI"}: ${c.camera_ai.state}${c.camera_ai.motion ? " – bevægelse nu" : ""}</span>`) : "") +
+      this.clockHtml(c.clock, when);
+  },
+  /* the time printed in the picture; silent while it is right and has not been touched the last week */
+  clockHtml(k, when) {
+    if (!k) return "";
+    if (k.state === "fejl") return `<br><span class="muted">kameraets ur: ${k.error}</span>`;
+    const was = (s) => { s = Math.abs(s); for (const [n, one, many] of [[31557600, "år", "år"], [86400, "dag", "dage"], [3600, "time", "timer"], [60, "min.", "min."]]) if (s >= n) { const x = Math.round(s / n); return `${x} ${x === 1 ? one : many}`; } return `${Math.round(s)} s`; };
+    if (k.set_at && Date.now() / 1000 - k.set_at < 7 * 86400) return `<br><span class="muted">kameraets ur: sat ${when(k.set_at)} (gik ${was(k.was)} forkert)</span>`;
+    return k.state === "wrong" ? `<br><span class="muted">kameraets ur går ${was(k.drift)} forkert</span>` : "";
   },
 };
 

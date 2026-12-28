@@ -23,6 +23,8 @@ from __future__ import annotations
 import asyncio
 import json
 import sys
+import time
+from datetime import datetime, timezone
 
 from aiohttp import WSMsgType, web
 
@@ -33,6 +35,11 @@ PLATES: dict = {"plates": [], "vehicles": 0, "beskrivelse": "testbillede"}
 SUBS: list[tuple[web.WebSocketResponse, int]] = []      # (ws, subscription id) for subscribe_entities
 WS_DOWN = [False]                                         # /_test/ws {"down": true}: HA's websocket refuses
 ONVIF: dict[int, dict] = {}                               # port -> {"motion": bool, "queue": asyncio.Queue}
+
+
+def six(ts: float, utc: bool) -> dict:
+    d = datetime.fromtimestamp(ts, timezone.utc) if utc else datetime.fromtimestamp(ts)
+    return dict(zip(("year", "mon", "day", "hour", "minute", "sec"), (d.year, d.month, d.day, d.hour, d.minute, d.second)))
 
 
 # ---------------- Home Assistant ----------------
@@ -143,6 +150,21 @@ def onvif_app(port: int) -> web.Application:
             return soap(f"<tds:Capabilities><tt:Analytics><tt:XAddr>{host}/onvif/analytics</tt:XAddr></tt:Analytics>"
                         f"<tt:Events><tt:XAddr>{host}/onvif/events</tt:XAddr></tt:Events>"
                         f"<tt:Media><tt:XAddr>{host}/onvif/media</tt:XAddr></tt:Media></tds:Capabilities>")
+        if "GetSystemDateAndTime" in body:                         # the camera's own clock (0.21.0)
+            def block(name, d):
+                return (f"<tt:{name}><tt:Time><tt:Hour>{d['hour']}</tt:Hour><tt:Minute>{d['minute']}</tt:Minute><tt:Second>{d['sec']}</tt:Second></tt:Time>"
+                        f"<tt:Date><tt:Year>{d['year']}</tt:Year><tt:Month>{d['mon']}</tt:Month><tt:Day>{d['day']}</tt:Day></tt:Date></tt:{name}>")
+            ts = time.time() + cam["clock"]
+            return soap("<tds:GetSystemDateAndTimeResponse><tds:SystemDateAndTime><tt:DateTimeType>Manual</tt:DateTimeType>"
+                        "<tt:TimeZone><tt:TZ>CET-1</tt:TZ></tt:TimeZone>" + block("UTCDateTime", six(ts, True))
+                        + block("LocalDateTime", six(ts, False)) + "</tds:SystemDateAndTime></tds:GetSystemDateAndTimeResponse>")
+        if "SetSystemDateAndTime" in body:
+            g = lambda k: int(body.split(f"<tt:{k}>")[1].split("<")[0])  # noqa: E731
+            ts = datetime(g("Year"), g("Month"), g("Day"), g("Hour"), g("Minute"), g("Second"), tzinfo=timezone.utc).timestamp()
+            cam["clock_sets"] += 1
+            if not cam["clock_stuck"]:
+                cam["clock"] = ts - time.time()
+            return soap("<tds:SetSystemDateAndTimeResponse/>")
         if "GetAnalyticsModules" in body:                          # motion sensitivity (0.18.0)
             return soap('<tan:GetAnalyticsModulesResponse><tan:AnalyticsModule Name="MyCellMotionModule" '
                         'Type="tt:CellMotionEngine"><tt:Parameters><tt:SimpleItem Name="Sensitivity" '
@@ -192,8 +214,9 @@ async def set_onvif(req: web.Request) -> web.Response:
     d = await req.json()
     if "cells" in d:                       # None: a camera that does not show its zones
         ONVIF[port]["cells"] = d["cells"]
+    ONVIF[port].update({k: d[k] for k in ("clock", "clock_stuck") if k in d})
     if "motion" not in d:
-        return web.json_response({k: ONVIF[port][k] for k in ("motion", "sensitivity", "cells")})
+        return web.json_response({k: ONVIF[port][k] for k in ("motion", "sensitivity", "cells", "clock", "clock_sets")})
     ONVIF[port]["motion"] = bool(d["motion"])
     await ONVIF[port]["queue"].put(bool(d["motion"]))
     return web.json_response({"ok": True})
@@ -228,6 +251,14 @@ def foscam_app(port: int) -> web.Application:
             cam["area"] = {f"area{i}": q.get(f"area{i}", "0") for i in range(10)}
             cam["set"] = dict(q)
             return res()
+        if cmd == "getSystemTime":                                  # no internet: years behind, wrong time zone
+            return res(**{**cam["time"], **six(time.time() + cam["clock"], False)})
+        if cmd == "setSystemTime":
+            cam["time"] = {k: q.get(k, "") for k in cam["time"]}
+            d = [int(q[k]) for k in ("year", "mon", "day", "hour", "minute", "sec")]
+            cam["clock"] = datetime(*d).timestamp() - time.time()
+            cam["clock_sets"] += 1
+            return res()
         return res(result=-1)
 
     app = web.Application()
@@ -258,14 +289,17 @@ async def main(onvif: list[tuple[str, int]], foscam: list[tuple[str, int]]) -> N
     await web.TCPSite(r, "127.0.0.1", 18123).start()
     runners.append(r)
     for ip, p in onvif:
-        ONVIF[p] = {"motion": False, "queue": asyncio.Queue(), "ip": ip, "sensitivity": "50", "cells": "0P8A8A=="}
+        ONVIF[p] = {"motion": False, "queue": asyncio.Queue(), "ip": ip, "sensitivity": "50", "cells": "0P8A8A==",
+                    "clock": 0.0, "clock_stuck": False, "clock_sets": 0}
         rr = web.AppRunner(onvif_app(p))
         await rr.setup()
         await web.TCPSite(rr, ip, p).start()
         runners.append(rr)
     for ip, p in foscam:
         FOSCAM[p] = {"enabled": False, "motion": False, "requests": 0, "sensitivity": "1",
-                     "area": {f"area{i}": 0 for i in range(10)}}
+                     "area": {f"area{i}": 0 for i in range(10)}, "clock": -173000000.0, "clock_sets": 0,
+                     "time": {"timeSource": "0", "ntpServer": "time.nist.gov", "dateFormat": "0", "timeFormat": "1",
+                              "timeZone": "-3600", "isDst": "0", "dst": "0"}}
         rr = web.AppRunner(foscam_app(p))
         await rr.setup()
         await web.TCPSite(rr, ip, p).start()

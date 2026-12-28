@@ -23,6 +23,7 @@ import onvif_events
 import onvif_media
 import plates as plates_mod
 import cameras as cameras_mod
+import clock as clock_mod
 import go2rtc
 import ha_events
 import live as live_mod
@@ -69,6 +70,7 @@ class App:
         self._pieces_cache: dict = {}
         self.where = where_mod.Where()
         self.local = localaccess.LocalAccess(data_dir)
+        self.clocks = clock_mod.Clocks(lambda: self.cfg.cameras, lambda: self.cfg.set_camera_clock)
 
     async def _camera_motion(self, cam_id: str, on: bool) -> None:
         cam = next((c for c in self.cfg.cameras if c.id == cam_id), None)
@@ -107,6 +109,7 @@ class App:
         self._restart_watchers()
         asyncio.create_task(retention.loop(lambda: self.cfg, self.store))
         asyncio.create_task(self.plates.cleanup_loop())
+        asyncio.create_task(self.clocks.run())
         asyncio.create_task(self.sinfo.run(lambda: [s for c in self.cfg.cameras
                                                     for s in ([c.id, c.live_stream] if c.sub_url else [c.id])]))
 
@@ -202,6 +205,8 @@ class App:
             web.delete("/api/config/cameras/{id}", self.cfg_delete),
             web.get("/api/config/cameras/{id}/motion", self.cfg_motion),
             web.post("/api/config/cameras/{id}/motion", self.cfg_motion),
+            web.get("/api/config/cameras/{id}/clock", self.cfg_clock),
+            web.post("/api/config/cameras/{id}/clock", self.cfg_clock),
             web.post("/api/config/rename", self.cfg_rename),
             web.get("/rec/{path:.+}", self.recording),
             web.get("/go2rtc/{tail:.*}", self.go2rtc_proxy),
@@ -233,6 +238,7 @@ class App:
                 "recorder": rec.status() if rec else {"state": "off"},
                 "events": [e.entity_id for e in cam.events],
                 "camera_ai": self.onvif.status().get(cam.id),
+                "clock": self.clocks.public(cam.id),
                 "stream": {"main": self.sinfo.results.get(cam.id),
                            "sub": self.sinfo.results.get(cam.live_stream) if cam.sub_url else None,
                            "advice": streaminfo.advice(self.sinfo.results.get(cam.id), cam.id)},
@@ -313,6 +319,13 @@ class App:
         if cells is not None:
             LOG.info("%s: blind zones in the camera changed: %d of %d fields are blind", cam.name, cells.count("0"), len(cells))
         return web.json_response(res)
+
+    async def cfg_clock(self, req: web.Request) -> web.Response:
+        """GET: read the camera's clock. POST: also set it if it is wrong."""
+        cam = next((c for c in self.cfg.cameras if c.id == req.match_info["id"]), None)
+        if not cam:
+            raise web.HTTPNotFound()
+        return web.json_response(await self.clocks.check(cam, change=req.method == "POST", force=True))
 
     async def cfg_delete(self, req: web.Request) -> web.Response:
         if not self.cams.delete(req.match_info["id"]):

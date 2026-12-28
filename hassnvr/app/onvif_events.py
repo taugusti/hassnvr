@@ -62,9 +62,10 @@ def parse_ai(body: str) -> list[tuple[str, bool]]:
     return out
 
 
-def ws_security(user: str, password: str) -> str:
+def ws_security(user: str, password: str, skew: float = 0) -> str:
+    """skew: seconds the camera's clock is ahead; some cameras refuse a login whose time does not match theirs."""
     nonce = os.urandom(16)
-    created = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    created = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() + skew))
     digest = base64.b64encode(hashlib.sha1(nonce + created.encode() + password.encode()).digest()).decode()
     u = user.replace("&", "&amp;").replace("<", "&lt;")
     return ('<wsse:Security s:mustUnderstand="1" '
@@ -78,7 +79,7 @@ def ws_security(user: str, password: str) -> str:
             f'<wsu:Created>{created}</wsu:Created></wsse:UsernameToken></wsse:Security>')
 
 
-def envelope(user: str, password: str, body: str, action: str = "", to: str = "") -> str:
+def envelope(user: str, password: str, body: str, action: str = "", to: str = "", skew: float = 0) -> str:
     addressing = ""
     if action:
         addressing = (f'<wsa:Action xmlns:wsa="http://www.w3.org/2005/08/addressing">{action}</wsa:Action>'
@@ -89,7 +90,7 @@ def envelope(user: str, password: str, body: str, action: str = "", to: str = ""
             'xmlns:tev="http://www.onvif.org/ver10/events/wsdl" '
             'xmlns:wsnt="http://docs.oasis-open.org/wsn/b-2" '
             'xmlns:tds="http://www.onvif.org/ver10/device/wsdl">'
-            f'<s:Header>{ws_security(user, password)}{addressing}</s:Header>'
+            f'<s:Header>{ws_security(user, password, skew)}{addressing}</s:Header>'
             f'<s:Body>{body}</s:Body></s:Envelope>')
 
 
