@@ -62,3 +62,13 @@ def test_n4(page):
     finally:
         onvif(clock_stuck=False)
         assert set_now("onvif")["state"] == "ok"
+
+
+def test_n6(world):
+    """N6 Reolink: ignorerer tiden over ONVIF, så uret sættes via kameraets eget API; tidszone og format bevares"""
+    k = wait_for(lambda: clock("dor") if clock("dor").get("state") == "ok" else None, 90, 2, "uret sat")
+    assert abs(k["was"] + 75) < 4, k
+    log = fake("/_test/reolink")
+    assert [x for x in log if isinstance(x, str)] == ["Login", "GetTime", "SetTime", "Logout"], log
+    sent = next(x for x in log if isinstance(x, dict))
+    assert sent["Dst"] == {"enable": 1, "offset": 1} and sent["Time"]["timeZone"] == -3600 and sent["Time"]["timeFmt"] == "DD/MM/YYYY"

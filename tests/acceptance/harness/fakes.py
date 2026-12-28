@@ -272,6 +272,36 @@ async def set_foscam(req: web.Request) -> web.Response:
     return web.json_response({k: v for k, v in cam.items() if k != "set"} | {"set": cam.get("set")})
 
 
+async def _json(data) -> web.Response:
+    return web.json_response(data)
+
+
+# ---------------- Reolink API: the clock (0.21.1). Its ONVIF side is the ONVIF camera on port 8000 ----------------
+REOLINK = {"Dst": {"enable": 1, "offset": 1}, "Time": {"timeFmt": "DD/MM/YYYY", "timeZone": -3600, "hourFmt": 0}}
+REOLINK_LOG: list = []
+
+
+async def reolink(req: web.Request) -> web.Response:
+    c = (await req.json())[0]
+    REOLINK_LOG.append(c["cmd"])
+    ok = lambda v: web.json_response([{"cmd": c["cmd"], "code": 0, "value": v}], content_type="text/html")  # noqa: E731
+    if c["cmd"] == "Login":
+        u = c["param"]["User"]
+        return ok({"Token": {"name": "tok", "leaseTime": 3600}}) if (u["userName"], u["password"]) == ("admin", "pw") else \
+            web.json_response([{"cmd": "Login", "code": 1, "error": {"detail": "password wrong", "rspCode": -7}}])
+    if req.query.get("token") != "tok":
+        return web.json_response([{"cmd": c["cmd"], "code": 1, "error": {"detail": "please login first", "rspCode": -6}}])
+    cam = ONVIF[8000]
+    if c["cmd"] == "GetTime":
+        d = six(time.time() + cam["clock"], False)
+        return ok({**REOLINK, "Time": {**REOLINK["Time"], **{("min" if k == "minute" else k): v for k, v in d.items()}}})
+    if c["cmd"] == "SetTime":
+        t = c["param"]["Time"]
+        cam["clock"] = datetime(*(t[k] for k in ("year", "mon", "day", "hour", "min", "sec"))).timestamp() - time.time()
+        REOLINK_LOG.append(c["param"])
+    return ok({"rspCode": 200})
+
+
 async def main(onvif: list[tuple[str, int]], foscam: list[tuple[str, int]]) -> None:
     app = web.Application()
     app.add_routes([
@@ -282,6 +312,7 @@ async def main(onvif: list[tuple[str, int]], foscam: list[tuple[str, int]]) -> N
         web.post("/_test/state", set_state), web.post("/_test/plates", set_plates),
         web.get("/_test/calls", calls), web.post("/_test/reset", reset), web.post("/_test/ws", ws_down),
         web.post("/_test/onvif/{port}", set_onvif), web.post("/_test/foscam/{port}", set_foscam),
+        web.get("/_test/reolink", lambda _r: _json(REOLINK_LOG)),
     ])
     runners = []
     r = web.AppRunner(app)
@@ -303,6 +334,14 @@ async def main(onvif: list[tuple[str, int]], foscam: list[tuple[str, int]]) -> N
         rr = web.AppRunner(foscam_app(p))
         await rr.setup()
         await web.TCPSite(rr, ip, p).start()
+        runners.append(rr)
+    if 8000 in ONVIF:
+        ONVIF[8000].update(clock=-75.0, clock_stuck=True)          # says yes over ONVIF, but keeps its own time
+        rapp = web.Application()
+        rapp.router.add_post("/cgi-bin/api.cgi", reolink)
+        rr = web.AppRunner(rapp)
+        await rr.setup()
+        await web.TCPSite(rr, ONVIF[8000]["ip"], 80).start()
         runners.append(rr)
     print("fakes ready", flush=True)
     await asyncio.Event().wait()

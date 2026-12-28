@@ -1,7 +1,8 @@
 """Keeps the cameras' own clocks right (the time printed in the picture).
 
 Cameras without internet cannot use NTP. Once an hour every camera's clock is read, and set from this machine's clock
-when it is more than MAX_DRIFT seconds wrong. Foscam: the camera's CGI. All other types: ONVIF.
+when it is more than MAX_DRIFT seconds wrong. Foscam: the camera's CGI. All other types: ONVIF. Reolink answers over
+ONVIF but ignores the time it is given there, so it is set through its own HTTP API.
 """
 from __future__ import annotations
 
@@ -22,6 +23,7 @@ MAX_DRIFT = 5
 CHECK_EVERY = 3600
 RETRY_SET = 86400            # a camera that does not keep the time it is given is only tried once a day
 TICK = 60
+REOLINK_PORTS = (443, 80)     # newer firmware has only https switched on
 SANE = 1767225600            # 2026-01-01: never hand out a time from a machine that has lost its own clock
 
 
@@ -144,6 +146,41 @@ async def set_onvif(cam: OnvifCamera, http: aiohttp.ClientSession, attempt: int)
         await _onvif(cam, http, body, skew)
 
 
+# Reolink --------------------------------------------------------------------------------------------------------
+async def set_reolink(cam: OnvifCamera, http: aiohttp.ClientSession, _attempt: int) -> None:
+    """Only the time itself is changed; the camera's time zone, summer time rule and formats are sent back as read."""
+    base, token = "", "null"
+
+    async def cmd(name: str, param: dict) -> dict:
+        async with http.post(f"{base}/cgi-bin/api.cgi", params={"cmd": name, "token": token}, ssl=False,
+                             json=[{"cmd": name, "action": 0, "param": param}], timeout=aiohttp.ClientTimeout(total=10)) as r:
+            res = (await r.json(content_type=None))[0]
+        if res.get("code") != 0:
+            raise RuntimeError(f"Reolink {name}: {(res.get('error') or {}).get('detail') or 'afvist af kameraet'}")
+        return res.get("value") or {}
+
+    for port in REOLINK_PORTS:
+        base = f"{'https' if port == 443 else 'http'}://{cam.host}:{port}"
+        try:
+            login = await cmd("Login", {"User": {"Version": "0", "userName": cam.user, "password": cam.password}})
+            break
+        except (aiohttp.ClientError, asyncio.TimeoutError, ValueError):
+            continue
+    else:
+        raise RuntimeError("Reolink: http(s) er slået fra i kameraet")
+    token = login["Token"]["name"]
+    try:
+        cfg = await cmd("GetTime", {})
+        n = local_now() + timedelta(seconds=0.5)
+        cfg["Time"].update(year=n.year, mon=n.month, day=n.day, hour=n.hour, min=n.minute, sec=n.second)
+        await cmd("SetTime", {k: cfg[k] for k in ("Dst", "Time") if k in cfg})
+    finally:
+        try:
+            await cmd("Logout", {})        # a camera only has room for a few logins
+        except Exception:  # noqa: BLE001
+            pass
+
+
 # all cameras ----------------------------------------------------------------------------------------------------
 class Clocks:
     def __init__(self, cameras, enabled):
@@ -156,7 +193,7 @@ class Clocks:
         old_error = st.get("error")
         foscam = cam.type == "foscam"
         c = (FoscamCamera if foscam else OnvifCamera)(cam.id, cam.name, cam.url, cam.onvif_port, None)
-        read, put = (read_foscam, set_foscam) if foscam else (read_onvif, set_onvif)
+        read, put = (read_foscam, set_foscam) if foscam else (read_onvif, set_reolink if cam.type == "reolink" else set_onvif)
         try:
             async with aiohttp.ClientSession() as http:
                 now = await read(c, http)
@@ -167,7 +204,7 @@ class Clocks:
                     if not force and time.time() - st.get("tried", 0) < RETRY_SET and st.get("gave_up"):
                         raise RuntimeError(old_error or "kameraet beholdt ikke tiden")
                     st["tried"] = time.time()
-                    for attempt in range(1 if foscam else 3):
+                    for attempt in range(3 if put is set_onvif else 1):
                         await put(c, http, attempt)
                         await asyncio.sleep(1)
                         now = await read(c, http)

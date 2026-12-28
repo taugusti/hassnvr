@@ -144,7 +144,7 @@ def world():
     procs = []
     log_fakes = open(os.path.join(OUT, "fakes.log"), "w")
     procs.append(subprocess.Popen([sys.executable, os.path.join(HERE, "harness", "fakes.py"),
-                                   f"127.0.0.1:18080,{ONVIF_HOST}:{ONVIF_PORT}", json.dumps(states),
+                                   f"127.0.0.1:18080,{ONVIF_HOST}:{ONVIF_PORT},127.0.0.3:8000", json.dumps(states),
                                    f"{FOSCAM_HOST}:{FOSCAM_PORT}"], stdout=log_fakes, stderr=log_fakes))
     log_app = open(os.path.join(OUT, "hassnvr.log"), "w")
     _STARTED[0] = time.time()

@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.21.1
+- Camera clocks: Reolink cameras ignore a time set over ONVIF, so it is set through Reolink's own API (https or http). Time zone, summer time rule and formats in the camera are kept.
+
 ## 0.21.0
 - The cameras' own clocks (the time printed in the picture) are kept right: once an hour each camera's clock is read, and set from Home Assistant's clock when it is more than 5 seconds wrong. Meant for cameras without internet, which cannot use a time server; summer time is handled. Foscam through its own interface, all other types over ONVIF. A camera whose clock is right is not touched. The camera card shows when a clock was set or why it could not be. Switch off with the option `set_camera_clock`.
 - API: `GET api/config/cameras/<id>/clock` reads the clock, `POST` also sets it if it is wrong.
