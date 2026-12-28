@@ -49,6 +49,7 @@ CAM_RGB = {"indkorsel": COLOUR_RGB["blue"], "have": COLOUR_RGB["green"], "dor": 
 NEW_HOST = "127.0.0.5"
 FOSCAM_HOST, FOSCAM_PORT = "127.0.0.6", 18088       # Vemmingbund: Foscam camera (added in K1)
 ONVIF_HOST, ONVIF_PORT = "127.0.0.7", 18081         # Vemmingbund: camera type "onvif" (added in K5)
+SECRET_HOST = "127.0.0.9"                           # K13: a camera with the password inside its RTSP path
 CAM_RGB.update({"foscam": COLOUR_RGB.setdefault("orange", (223, 143, 31)),
                 "onvif": COLOUR_RGB.setdefault("cyan", (31, 191, 191))})
 
@@ -118,6 +119,7 @@ def world():
     stream_map["host"][NEW_HOST] = stream_map["stream"]["nyt"] = samples.make(smp, "nyt", "purple")
     stream_map["host"][FOSCAM_HOST] = stream_map["stream"]["foscam"] = samples.make(smp, "foscam", "orange")
     stream_map["host"][ONVIF_HOST] = stream_map["stream"]["onvif"] = samples.make(smp, "onvif", "cyan")
+    stream_map["host"][SECRET_HOST] = stream_map["stream"]["kode_i_url"] = samples.make(smp, "kode", "grey")
     stream_map["dead_paths"] = ["/broken"]
     map_file = os.path.join(tmp, "map.json")
     json.dump(stream_map, open(map_file, "w"))
@@ -153,7 +155,7 @@ def world():
         # two complete segments per continuously recording camera
         wait_for(lambda: all(len(api(f"api/segments?camera={c}&start=0&end={time.time() + 60}")) >= 2
                              for c in ("have", "dor")), 60, 2, "recordings")
-        yield {"tmp": tmp, "storage": storage, "env": env, "map": stream_map}
+        yield {"tmp": tmp, "storage": storage, "env": env, "map": stream_map, "data": env["HASSNVR_DATA"]}
     finally:
         for p in procs:
             p.terminate()

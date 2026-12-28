@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.18.3
+- Security: a camera password inside the RTSP address itself (e.g. `/user=…_password=…_channel=0…`, as some ONVIF cameras report it) was sent to the browser on the settings page. It is now shown as `***`; saving or testing the camera from the form keeps the real address.
+- Acceptance test K11–K13: Vemmingbund without the AI detector (events only from the cameras' own motion; a detector sensor going "unavailable" makes no event and recording goes on) and the password-in-address case.
+
 ## 0.18.2
 - Phone held upright, enlarged camera in Avanceret (the page turns itself): the video only used half the screen's height, because a layout rule capped the turned page at the screen's width. It now uses the whole height.
 - Acceptance test I6–I9: in the enlarged view the video must be at least 90 % of the largest picture the screen allows with buttons and timeline visible – pc, phone upright (Enkel and Avanceret) and phone sideways (live and playback).

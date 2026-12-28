@@ -31,7 +31,7 @@ def with_credentials(url: str, username: str | None, password: str | None) -> st
 
 
 def redact(url: str) -> str:
-    url = re.sub(r"(?i)(password=)[^_&/?]*", r"\1***", url)      # some cameras put it in the path
+    url = re.sub(r"(?i)((?:password|passwd|pwd)=)[^_&/?;]*", r"\1***", url)   # some cameras put it in the path
     parts = urlsplit(url)
     if "@" not in parts.netloc:
         return url

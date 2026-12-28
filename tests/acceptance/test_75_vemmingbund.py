@@ -142,3 +142,69 @@ def test_k10(page):
     pg.p.click("#f-motion button:has-text('Gem følsomhed')")
     pg.p.wait_for_selector("#f-motion .ok:has-text('Gemt i kameraet')", timeout=15000)
     assert fake(f"/_test/onvif/{ONVIF_PORT}", {})["sensitivity"] == "80"
+
+
+# ---- Vemmingbund has no NUC: no AI detector, events only from the cameras themselves ----
+
+def test_k11(world):
+    """K11 Uden AI-detektor: et kamera der optager ved hændelser, gemmer kun omkring kameraets egen bevægelse"""
+    c = cfg("foscam")
+    t_switch = time.time()
+    http("POST", BASE + "api/config/cameras", {**c, "record": "events"})
+    try:
+        time.sleep(25)
+        t0 = time.time()
+        fake(f"/_test/foscam/{FOSCAM_PORT}", {"motion": True}); time.sleep(4)
+        fake(f"/_test/foscam/{FOSCAM_PORT}", {"motion": False})
+        ev = wait_for(lambda: [e for e in api(f"api/events?camera=foscam&start={t0 - 1}&end={time.time() + 60}")
+                               if e["end"]], 20, what="Foscam-hændelse")[0]
+        time.sleep(30)                      # segments after the event are finished
+        segs = [s for s in api(f"api/segments?camera=foscam&start={t_switch + 12}&end={time.time()}")
+                if s["start"] > t_switch + 12]
+        near = lambda s: s["end"] >= ev["start"] - 15 and s["start"] <= ev["end"] + 15  # noqa: E731
+        assert any(near(s) for s in segs), "optagelsen ved hændelsen mangler"
+        assert all(near(s) for s in segs), [(round(s["start"] - ev["start"]), round(s["end"] - ev["start"])) for s in segs]
+    finally:
+        http("POST", BASE + "api/config/cameras", {**c, "record": "continuous"})
+
+
+def test_k12(world):
+    """K12 Forsvinder AI-detektoren (sensor bliver "unavailable"), laves ingen hændelse, og optagelsen fortsætter"""
+    t0 = time.time() - 1
+    fake("/_test/state", {"entity_id": "binary_sensor.test_have", "state": "unavailable"})
+    time.sleep(5)
+    assert not [e for e in api(f"api/events?camera=have&start={t0}&end={time.time() + 60}")], "hændelse fra unavailable"
+    assert cam("have")["recorder"]["state"] == "recording"
+    fake("/_test/state", {"entity_id": "binary_sensor.test_have", "state": "on"})
+    wait_for(lambda: api(f"api/events?camera=have&start={t0}&end={time.time() + 60}"), 15, what="hændelse efter retur")
+    fake("/_test/state", {"entity_id": "binary_sensor.test_have", "state": "off"})
+
+
+def test_k13(page, world):
+    """K13 Et kodeord inde i RTSP-adressen (fx /user=…_password=…) vises aldrig, og adressen virker stadig efter Gem"""
+    import os
+    from conftest import SECRET_HOST, OUT
+    secret = "hemmelig42"
+    url = f"rtsp://{SECRET_HOST}:554/user=admin_password={secret}_channel=0_stream=0.sdp"
+    http("POST", BASE + "api/config/cameras", {"name": "Kode i URL", "host": SECRET_HOST, "type": "onvif",
+                                               "url": url, "sub_url": url.replace("stream=0", "stream=1")})
+    wait_for(lambda: cam("kode_i_url") and cam("kode_i_url")["recorder"]["state"] == "recording", 40, what="optager")
+    def leaks():
+        raw = json.dumps(api("api/config/cameras")) + json.dumps(api("api/cameras")) + json.dumps(api("api/status"))
+        return secret in raw
+    assert not leaks(), "kodeordet sendes til browseren"
+    assert "password=***" in cfg("kode_i_url")["url"]
+    # change the name in the form (the form holds the hidden address) – the real address must survive
+    pg = page().open("cameras", 2500)
+    pg.p.click(".camcard[data-id='kode_i_url']"); pg.wait(500)
+    pg.p.click("#f-test")
+    pg.p.wait_for_selector("#f-result img", timeout=20000)
+    pg.p.fill("#f-name", "Kode i URL 2")
+    pg.p.click("#f-save")
+    wait_for(lambda: cfg("kode_i_url")["name"] == "Kode i URL 2", 20, what="gemt")
+    stored = json.load(open(os.path.join(world["data"], "cameras.json")))
+    c = next(c for c in stored if c["id"] == "kode_i_url")
+    assert c["url"] == url and secret in c["sub_url"], "den rigtige adresse blev overskrevet"
+    assert not leaks()
+    assert secret not in open(os.path.join(OUT, "hassnvr.log"), errors="replace").read(), "kodeordet står i loggen"
+    http("DELETE", BASE + "api/config/cameras/kode_i_url")

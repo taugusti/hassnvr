@@ -36,6 +36,9 @@ class CameraStore:
         out = []
         for c in self.list():
             c["has_password"] = bool(c.pop("password", ""))
+            for f in ("url", "sub_url"):          # a password inside a stream address is hidden too
+                if c.get(f):
+                    c[f] = redact(c[f])
             out.append(c)
         return out
 
@@ -68,6 +71,7 @@ class CameraStore:
                 old = next(c for c in self._cams if c["id"] == data["id"])
                 if not data.get("password") and old.get("password"):
                     data["password"] = old["password"]
+                unmask(data, old)
                 self._cams[self._cams.index(old)] = data
             else:
                 data["id"] = unique_id(display_name(data), used)
@@ -160,10 +164,18 @@ async def grab_frame(url: str) -> bytes | None:
         return None
 
 
+def unmask(c: dict, stored: dict | None) -> dict:
+    """The UI got stream addresses with the password as *** (see public()); put the real ones back."""
+    for f in ("url", "sub_url"):
+        if stored and "***" in (c.get(f) or "") and stored.get(f) and redact(stored[f]) == c[f]:
+            c[f] = stored[f]
+    return c
+
+
 async def test_camera(data: dict, stored: dict | None, default_user: str | None,
                       default_pw: str | None) -> dict:
     """Probe main (+ sub) stream and grab a picture. Uses the stored password if none is given."""
-    c = clean(data)
+    c = unmask(clean(data), stored)
     if stored and not c.get("password") and stored.get("password"):
         c["password"] = stored["password"]
     try:

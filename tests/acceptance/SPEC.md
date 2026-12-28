@@ -160,6 +160,16 @@ Testmiljøet har to ekstra kameraer, som testen selv tilføjer via Indstillinger
 - **K7** [auto] Et kamera der er slået fra, testes også ved Gem (fejlen vises), og der står at det ikke optager.
 - **K9** [auto] Foscam: følsomheden vises med kameraets egne trin (Lavest … Høj) og kan gemmes i kameraet.
 - **K10** [auto] ONVIF: følsomheden (0–100) læses fra kameraet og kan gemmes i kameraet.
+
+**Vemmingbund har ingen NUC og dermed ingen AI-detektor.** Hændelser kommer kun fra kameraerne selv (Foscam-bevægelse,
+ONVIF-kameraets bevægelsesalarm via en HA-sensor). Det dækkes af K3, K11 og K12:
+- **K11** [auto] Uden AI-detektor: et Foscam-kamera, der optager ved hændelser, viser og gemmer kun optagelsen omkring
+  kameraets egen bevægelse.
+- **K12** [auto] Forsvinder AI-detektoren (dens sensor bliver "unavailable", fx når NUC'en er slukket), laves der
+  ingen hændelse, optagelsen fortsætter, og hændelser kommer igen, når sensoren er tilbage.
+- **K13** [auto] Kameraer, der har kodeordet inde i RTSP-adressen (fx `/user=…_password=…_channel=…`, som Vemmingbunds
+  terrassekamera): kodeordet sendes aldrig til browseren og står ikke i loggen, og den rigtige adresse bevares, når
+  kameraet gemmes fra formularen.
 - **K8** [manuel] `cache_in_ram` slået til (Vemmingbund, SD-kort): optagelser kommer stadig på lageret, og
   hukommelsen fyldes ikke op (tjekkes i røgtesten på Vemmingbund).
 
@@ -173,4 +183,5 @@ kamera-AI er forbundet, nye optagelser de sidste 5 min, et klip kan hentes, inge
 
 ## Ændringslog for testen
 - 2026-12-28: første version (A–K).
+- 2026-12-28: K11–K13 (Vemmingbund uden AI-detektor, kodeord i RTSP-adressen).
 - 2026-12-28: I6–I9 (zoom fylder skærmen på pc og telefon, portræt og liggende). K dækker Vemmingbund-ændringerne i 0.17.0–0.18.0.

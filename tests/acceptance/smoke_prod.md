@@ -17,3 +17,4 @@ en ny version er installeret – på hvert system hvor hassnvr er installeret (O
 | L10 | Brugerfladen indlæses | `/` | HTTP 200, indeholder versionen |
 | L11 | Vemmingbund: Foscam-bevægelse | `api/status` | Foscam-kameraer: `camera_ai.<id>.state = forbundet` |
 | L12 | Vemmingbund: cache i hukommelsen | `api/cameras` | med `cache_in_ram`: segmenter flyttes stadig til lageret (L6) |
+| L13 | Ingen kodeord til browseren | `api/config/cameras` | ingen `password=` med andet end `***` i `url`/`sub_url` |

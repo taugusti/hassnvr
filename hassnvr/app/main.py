@@ -259,6 +259,7 @@ class App:
                     {"error": f"IP-adressen {key} bruges allerede af kameraet \"{c.get('name') or other}\""},
                     status=409)
         stored = self.cams.get(data.get("id", "")) if data.get("id") else None
+        data = cameras_mod.unmask(data, stored)
         try:
             data = await cameras_mod.resolve_onvif(data, stored, self.options.get("default_username"),
                                                    self.options.get("default_password"))
