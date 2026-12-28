@@ -89,3 +89,61 @@ def test_i4(page):
         pg.js("Video.openCam('have', null)"); pg.wait(3000)
         els = pg.js(VISIBLE_IN_VIEW)
         assert els and all(e[1] >= -1 and e[3] <= 801 and e[2] >= -1 and e[4] <= 361 for e in els), (mode, els)
+
+
+# ---- zoom: the video fills as much of the screen as possible ----
+FILL_JS = """() => {
+  const v = (Video.live && document.querySelector('#v-live video')) || Video.vids[Video.idx];
+  if (!v || !v.videoWidth) return null;
+  const rot = document.body.classList.contains('rot'), over = document.body.classList.contains('fs-over');
+  const r = v.getBoundingClientRect(), d = document.querySelector('.v-dock').getBoundingClientRect();
+  let a = v.videoWidth / v.videoHeight; if (rot) a = 1 / a;          // turned page: the picture stands up
+  const pw = Math.min(r.width, r.height * a), ph = pw / a;            // the picture inside the element
+  // largest possible picture: the whole screen less the strip the buttons + timeline need
+  const aw = rot && !over ? innerWidth - d.width : innerWidth, ah = !rot && !over ? innerHeight - d.height : innerHeight;
+  const mw = Math.min(aw, ah * a), mh = mw / a;
+  return {rot, ratio: +(pw * ph / (mw * mh)).toFixed(2), picture: [Math.round(pw), Math.round(ph)],
+          possible: [Math.round(mw), Math.round(mh)]};
+}"""
+MIN_FILL = 0.9      # at least 90 % of the largest picture the screen allows
+
+
+def fill(pg, cam="have", t=None):
+    pg.js(f"Video.openCam('{cam}', {'null' if t is None else t})")
+    pg.wait(5000)
+    f = pg.js(FILL_JS)
+    assert f, "ingen video"
+    return f
+
+
+def test_i6(page):
+    """I6 Zoom på pc fylder skærmen (Enkel og Avanceret)"""
+    for user, mode in (("thomas", "advanced"), ("rikke", "simple")):
+        set_mode(user, mode)
+        f = fill(page(user=user).open())
+        assert f["ratio"] >= MIN_FILL, (mode, f)
+
+
+def test_i7(page):
+    """I7 Zoom på telefon i portræt, Enkel: videoen fylder skærmens bredde"""
+    set_mode("rikke", "simple")
+    f = fill(page(width=390, height=800, mobile=True, user="rikke").open())
+    assert not f["rot"] and f["ratio"] >= MIN_FILL, f
+
+
+def test_i8(page):
+    """I8 Zoom på telefon i portræt, Avanceret: den drejede side bruger hele skærmens højde"""
+    set_mode("thomas", "advanced")
+    f = fill(page(width=390, height=800, mobile=True).open())
+    assert f["rot"] and f["ratio"] >= MIN_FILL, f
+
+
+def test_i9(page):
+    """I9 Zoom på telefon liggende (live og afspilning, Enkel og Avanceret): videoen fylder resten af skærmen"""
+    import time
+    for user, mode in (("thomas", "advanced"), ("rikke", "simple")):
+        set_mode(user, mode)
+        f = fill(page(width=800, height=360, mobile=True, user=user).open())
+        assert f["ratio"] >= MIN_FILL, (mode, "live", f)
+    f = fill(page(width=800, height=360, mobile=True).open(), "dor", time.time() - 40)
+    assert f["ratio"] >= MIN_FILL, ("afspilning", f)

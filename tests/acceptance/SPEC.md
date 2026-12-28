@@ -130,6 +130,14 @@ Ved alle browser-tests gælder desuden: **ingen JavaScript-fejl** på siden (tes
 - **I4** [auto] Liggende 800×360: knapper og tidslinje er inden for skærmen.
 - **I5** [manuel] Home Assistant-appen på Android og iPhone: live, forstørret og afspilning virker.
 
+**Zoom skal fylde mest muligt.** I forstørret visning skal videobilledet (målt inden for elementet, med kameraets
+eget format) være mindst 90 % af det største billede skærmen tillader, når knapper og tidslinje stadig skal være
+synlige (skærmen minus den stribe de fylder).
+- **I6** [auto] Pc 1400×900, Enkel og Avanceret.
+- **I7** [auto] Telefon portræt 390×800, Enkel (siden drejes ikke; billedet fylder bredden).
+- **I8** [auto] Telefon portræt 390×800, Avanceret (siden drejes; billedet bruger hele skærmens højde).
+- **I9** [auto] Telefon liggende 800×360, Enkel og Avanceret, både live og afspilning.
+
 ### J. Generelt
 - **J1** [auto] Ingen JavaScript-fejl på nogen side (gælder alle browser-tests).
 - **J2** [auto] Siden reagerer: skift mellem Video, Hændelser og Indstillinger tager under 2 s.
@@ -164,4 +172,5 @@ Vemmingbund). Kort: version passer, alle kameraer (undtagen kendte offline) opta
 kamera-AI er forbundet, nye optagelser de sidste 5 min, et klip kan hentes, ingen fejl i loggen siden start.
 
 ## Ændringslog for testen
-- 2026-12-28: første version (A–K). K dækker Vemmingbund-ændringerne i 0.17.0–0.18.0.
+- 2026-12-28: første version (A–K).
+- 2026-12-28: I6–I9 (zoom fylder skærmen på pc og telefon, portræt og liggende). K dækker Vemmingbund-ændringerne i 0.17.0–0.18.0.

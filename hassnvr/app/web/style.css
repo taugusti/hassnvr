@@ -259,7 +259,7 @@ body.rot .vbar { position: absolute; z-index: 3; margin: 6px; top: 4px; left: 6p
 body.rot .vbar strong { background: rgba(0,0,0,.5); padding: 3px 8px; border-radius: 4px; flex-basis: auto; }
 body.rot .v-layout { display: block; }
 body.rot .legend { display: none; }
-body.rot .single { height: calc(100vw - 104px) !important; aspect-ratio: auto !important; border-radius: 4px; }
+body.rot .single { height: calc(100vw - 88px) !important; aspect-ratio: auto !important; border-radius: 4px; }
 body.rot .v-badge { left: auto; right: 10px; }
 body.rot .v-dock { position: static; }
 body.rot .controls { margin: 4px 0; flex-wrap: nowrap; justify-content: center; }
@@ -288,6 +288,8 @@ body.simple #v-speed, body.simple #v-download { display: none; }
 body.mode-single #view-video, body.mode-single .v-layout, body.mode-single .v-main, body.mode-single .stage,
 body.mode-single .v-dock { min-width: 0; max-width: 100%; }
 #timeline { max-width: 100%; }
+/* turned page: its width is the screen's height – the cap above made it as narrow as the screen (half the video) */
+body.rot.mode-single #view-video { max-width: none; }
 
 .sys-version { grid-column: 1 / -1; font-size: 12px; }
 .sys-item .radio { margin-right: 16px; display: inline-block; margin-top: 4px; cursor: pointer; white-space: nowrap; }

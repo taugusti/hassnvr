@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.18.2
+- Phone held upright, enlarged camera in Avanceret (the page turns itself): the video only used half the screen's height, because a layout rule capped the turned page at the screen's width. It now uses the whole height.
+- Acceptance test I6–I9: in the enlarged view the video must be at least 90 % of the largest picture the screen allows with buttons and timeline visible – pc, phone upright (Enkel and Avanceret) and phone sideways (live and playback).
+
 ## 0.18.1
 - Acceptance test (`tests/acceptance`, readable spec in `SPEC.md`): starts the whole NVR with sample videos instead of cameras, a stand-in Home Assistant and stand-in ONVIF/Foscam cameras, and checks every view and function in a browser (pc and phone). Run before each release; checked on the real system after each installation (`smoke_prod.md`).
 - Fixed: a link straight to the NVR page with `#play=<camera>@<time>` opened the wall instead of the recording (it only worked through the Home Assistant page around it).
