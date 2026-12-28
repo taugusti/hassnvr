@@ -43,6 +43,23 @@ def enabled_config(cfg: dict[str, str]) -> dict[str, str]:
     return out
 
 
+# the camera's own numbers, from least to most sensitive
+LEVELS = {"4": "Lavest", "3": "Lavere", "0": "Lav", "1": "Mellem", "2": "Høj"}
+
+
+def sensitivity_keys(cfg: dict[str, str]) -> list[str]:
+    """One for the whole picture, or one per detection area that is in use."""
+    if "sensitivity" in cfg:
+        return ["sensitivity"]
+    return [k for k in cfg if re.fullmatch(r"sensitivity\d", k) and cfg.get("valid" + k[-1], "1") == "1"]
+
+
+def describe(cfg: dict[str, str]) -> dict:
+    keys = sensitivity_keys(cfg)
+    return {"enabled": cfg.get("isEnable") == "1", "sensitivity": cfg.get(keys[0]) if keys else None,
+            "choices": [[k, v] for k, v in LEVELS.items()], "raw": {k: v for k, v in cfg.items() if k != "result"}}
+
+
 class FoscamCamera:
     """Same interface as onvif_events.OnvifCamera."""
 
@@ -109,23 +126,37 @@ class FoscamCamera:
                     await asyncio.sleep(backoff)
                     backoff = min(backoff * 2, 300)
 
-    async def enable(self) -> None:
-        """Switch motion detection on in the camera. Newer models use the ...Config1 commands."""
+    async def _config(self, http: aiohttp.ClientSession) -> tuple[str, dict[str, str]]:
+        """(command suffix, the camera's motion settings). Newer models use the ...Config1 commands."""
+        error = None
+        for suffix in ("1", ""):
+            try:
+                cfg = await self.call(http, f"getMotionDetectConfig{suffix}")
+            except RuntimeError as exc:
+                error = exc
+                continue
+            if "isEnable" in cfg:
+                return suffix, cfg
+        raise error or RuntimeError("kameraet har ingen bevægelsesdetektering")
+
+    async def motion_config(self) -> dict:
         async with aiohttp.ClientSession() as http:
-            error = None
-            for suffix in ("1", ""):
-                try:
-                    cfg = await self.call(http, f"getMotionDetectConfig{suffix}")
-                except RuntimeError as exc:
-                    error = exc
-                    continue
-                if "isEnable" not in cfg:
-                    continue
-                await self.call(http, f"setMotionDetectConfig{suffix}", **enabled_config(cfg))
-                if (await self.call(http, f"getMotionDetectConfig{suffix}")).get("isEnable") != "1":
-                    raise RuntimeError("kameraet gemte ikke indstillingen")
-                return
-            raise error or RuntimeError("kameraet har ingen bevægelsesdetektering")
+            return describe((await self._config(http))[1])
+
+    async def set_motion(self, sensitivity: str | None = None) -> dict:
+        """Switch motion detection on in the camera and, if given, set the sensitivity."""
+        if sensitivity is not None and sensitivity not in LEVELS:
+            raise RuntimeError("ukendt følsomhed")
+        async with aiohttp.ClientSession() as http:
+            suffix, cfg = await self._config(http)
+            new = enabled_config(cfg)
+            if sensitivity is not None:
+                new.update({k: sensitivity for k in sensitivity_keys(new)})
+            await self.call(http, f"setMotionDetectConfig{suffix}", **new)
+            res = describe(await self.call(http, f"getMotionDetectConfig{suffix}"))
+            if not res["enabled"] or (sensitivity is not None and res["sensitivity"] != sensitivity):
+                raise RuntimeError("kameraet gemte ikke indstillingen")
+            return res
 
     def status(self) -> dict:
         return {"state": self.state, "error": self.last_error, "motion": self.motion, "last_event": self.last_event,

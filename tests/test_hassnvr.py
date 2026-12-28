@@ -387,7 +387,13 @@ def test_foscam_motion_and_enable():
         await asyncio.sleep(0.2)
         assert off.state == "fejl" and "slået fra" in off.last_error
         t.cancel()
-        await fe.FoscamCamera("n", "Nord", url, port, None).enable()
+        one = fe.FoscamCamera("n", "Nord", url, port, None)
+        assert (await one.motion_config())["enabled"] is False
+        res = await one.set_motion()
+        assert res["enabled"] and res["sensitivity"] == "1"
+        assert (await one.set_motion("2"))["sensitivity"] == "2" and state["cfg"]["linkage"] == "8"
+        areas = {"isEnable": "1", "valid1": "1", "sensitivity1": "0", "valid2": "0", "sensitivity2": "1"}
+        assert fe.sensitivity_keys(areas) == ["sensitivity1"] and fe.describe(areas)["sensitivity"] == "0"
         assert state["cfg"]["isEnable"] == "1" and state["cfg"]["linkage"] == "8"
         assert state["cfg"]["schedule3"] == str(2**48 - 1) and state["cfg"]["area9"] == "1023"
         cam = fe.FoscamCamera("n", "Nord", url, port, on_motion)
@@ -399,7 +405,7 @@ def test_foscam_motion_and_enable():
         t.cancel()
         bad = fe.FoscamCamera("n", "Nord", url.replace("w@", "x@"), port, on_motion)
         try:
-            await bad.enable()
+            await bad.set_motion()
             raise AssertionError("should fail")
         except RuntimeError as exc:
             assert "kodeord" in str(exc)
@@ -453,6 +459,41 @@ def test_onvif_stream_urls():
             assert (await cameras.resolve_onvif({**got, "sub_url": "x"}, None, None, None))["sub_url"] == "x"
         finally:
             camcheck.probe = real
+        await runner.cleanup()
+
+    asyncio.run(go())
+
+
+def test_onvif_sensitivity():
+    from aiohttp import web
+    import onvif_media
+    st = {"v": "3", "body": ""}
+
+    async def h(req):
+        b = await req.text()
+        p = req.url.port
+        if "GetCapabilities" in b:
+            x = "".join(f"<tt:{n}><tt:XAddr>http://1.2.3.4:{p}/{n}</tt:XAddr></tt:{n}>" for n in ("Analytics", "Media"))
+        elif "GetProfiles" in b:
+            x = '<trt:Profiles token="0"><tt:VideoAnalyticsConfiguration token="VAC"></tt:VideoAnalyticsConfiguration></trt:Profiles>'
+        elif "ModifyAnalyticsModules" in b:
+            assert 'xmlns:tt="t"' in b and "<tan:ConfigurationToken>VAC<" in b and "Layout" in b
+            st["v"], x = onvif_media.SENS_RE.search(b).group(2), "<ok/>"
+        else:
+            x = ('<e xmlns:tt="t"><tan:AnalyticsModule Name="M" Type="tt:CellMotionEngine"><tt:Parameters>'
+                 f'<tt:SimpleItem Name="Sensitivity" Value="{st["v"]}"/><tt:ElementItem Name="Layout"/></tt:Parameters></tan:AnalyticsModule></e>')
+        return web.Response(text=x)
+
+    async def go():
+        app = web.Application()
+        app.router.add_post("/{t:.*}", h)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+        assert (await onvif_media.motion_sensitivity("127.0.0.1", port, "u", "p"))["sensitivity"] == "3"
+        assert (await onvif_media.motion_sensitivity("127.0.0.1", port, "u", "p", "5"))["sensitivity"] == "5"
         await runner.cleanup()
 
     asyncio.run(go())

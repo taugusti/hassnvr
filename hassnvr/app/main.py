@@ -18,6 +18,7 @@ import chunks
 import streaminfo
 import foscam_events
 import onvif_events
+import onvif_media
 import plates as plates_mod
 import cameras as cameras_mod
 import go2rtc
@@ -194,6 +195,7 @@ class App:
             web.post("/api/config/cameras", self.cfg_save),
             web.post("/api/config/test", self.cfg_test),
             web.delete("/api/config/cameras/{id}", self.cfg_delete),
+            web.get("/api/config/cameras/{id}/motion", self.cfg_motion),
             web.post("/api/config/cameras/{id}/motion", self.cfg_motion),
             web.post("/api/config/rename", self.cfg_rename),
             web.get("/rec/{path:.+}", self.recording),
@@ -281,17 +283,27 @@ class App:
         return web.json_response({"ok": True, "from": old, "to": new})
 
     async def cfg_motion(self, req: web.Request) -> web.Response:
-        """Switch motion detection on in a Foscam camera (changes the camera's own settings)."""
+        """GET: the camera's own motion settings. POST {"sensitivity": …}: change them in the camera itself."""
         cam = next((c for c in self.cfg.cameras if c.id == req.match_info["id"]), None)
         if not cam:
             raise web.HTTPNotFound()
-        if cam.type != "foscam":
-            return web.json_response({"error": "kun for Foscam-kameraer"}, status=400)
+        value = None
+        if req.method == "POST" and req.can_read_body:
+            value = (await req.json()).get("sensitivity")
+            value = str(value) if value not in (None, "") else None
         try:
-            await foscam_events.FoscamCamera(cam.id, cam.name, cam.url, cam.onvif_port, None).enable()
+            fc = foscam_events.FoscamCamera(cam.id, cam.name, cam.url, cam.onvif_port, None)
+            if cam.type == "foscam":
+                res = await (fc.set_motion(value) if req.method == "POST" else fc.motion_config())
+            elif cam.type == "onvif":
+                res = await onvif_media.motion_sensitivity(fc.host, cam.onvif_port, fc.user, fc.password, value)
+            else:
+                return web.json_response({"error": "kun for Foscam- og ONVIF-kameraer"}, status=400)
         except Exception as exc:  # noqa: BLE001
             return web.json_response({"error": str(exc) or exc.__class__.__name__}, status=502)
-        return web.json_response({"ok": True})
+        if value is not None:
+            LOG.info("%s: motion sensitivity in the camera set to %s", cam.name, value)
+        return web.json_response(res)
 
     async def cfg_delete(self, req: web.Request) -> web.Response:
         if not self.cams.delete(req.match_info["id"]):

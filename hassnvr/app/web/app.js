@@ -1199,7 +1199,6 @@ const Cams = {
     $("#f-test").onclick = () => this.test();
     $("#f-save").onclick = () => this.save();
     $("#f-delete").onclick = () => this.remove();
-    $("#f-motion").onclick = () => this.motionOn();
     $("#f-type").addEventListener("change", () => { if (!this.editing) $("#f-camera_ai").checked = OWN_EVENTS.includes($("#f-type").value); });
     for (const id of [...F.map((f) => "#f-" + f), "#f-audio", "#f-enabled", "#f-camera_ai", "#f-plates"]) {
       $(id).addEventListener("input", () => this.refresh());
@@ -1291,6 +1290,7 @@ const Cams = {
     this.saved = false;
     document.querySelectorAll(".camcard").forEach((x) => x.classList.toggle("selected", !!c && x.dataset.id === c.id));
     this.refresh();
+    this.motion();
     $("#cam-form").scrollIntoView({ behavior: "smooth", block: "nearest" });
     $(c ? "#f-password" : "#f-host").focus();
   },
@@ -1329,8 +1329,6 @@ const Cams = {
     $("#f-cancel").disabled = !!busy;
     $("#f-delete").classList.toggle("hidden", !c);
     $("#f-delete").disabled = !!busy;
-    $("#f-motion").classList.toggle("hidden", !(c && c.type === "foscam" && c.enabled !== false));
-    $("#f-motion").disabled = !!busy || dirty;
     $("#cam-add").disabled = !!busy;
     $("#cam-list").classList.toggle("locked", !!busy);
     const st = $("#f-state");
@@ -1386,6 +1384,7 @@ const Cams = {
       this.baseline = this.snapshot();
       this.saved = true;
       this.busyState = null;
+      this.motion();
       await this.load();
       Video.refreshCameras();
     } catch (e) {
@@ -1394,13 +1393,30 @@ const Cams = {
       if (session === this.session) this.setBusy(null);
     }
   },
-  async motionOn() {
-    const c = this.editing; if (!c) return;
-    const r = $("#f-result"); r.classList.remove("hidden"); r.innerHTML = "";
-    this.setBusy("motion");
-    try { await post(`api/config/cameras/${encodeURIComponent(c.id)}/motion`, {}); r.append(el("div", { class: "ok" }, "✅ Bevægelsesdetektering er slået til i kameraet")); }
-    catch (e) { r.append(el("div", { class: "bad" }, "❌ " + e.message)); }
-    finally { this.setBusy(null); }
+  /* the motion settings in the camera itself (Foscam, ONVIF) – saved with their own button */
+  async motion(value) {
+    const c = this.editing, box = $("#f-motion"), session = this.session;
+    const show = !!(c && ["foscam", "onvif"].includes(c.type) && c.enabled !== false);
+    box.classList.toggle("hidden", !show); box.innerHTML = "";
+    if (!show) return;
+    box.append(el("span", { class: "muted" }, value === undefined ? "Henter kameraets bevægelsesindstilling …" : "Gemmer i kameraet …"));
+    const url = `api/config/cameras/${encodeURIComponent(c.id)}/motion`;
+    let m, note = "";
+    try { m = value === undefined ? await api(url) : await post(url, { sensitivity: value }); if (value !== undefined) note = "✓ Gemt i kameraet"; }
+    catch (e) {
+      if (session !== this.session) return;
+      box.innerHTML = ""; box.append(el("span", { class: "muted" }, "Kameraets følsomhed kan ikke " + (value === undefined ? "læses" : "ændres") + ": " + e.message));
+      if (value !== undefined) box.append(el("button", { onclick: () => this.motion() }, "Hent igen"));
+      return;
+    }
+    if (session !== this.session) return;
+    const inp = m.choices ? el("select", {}) : el("input", { type: "number", min: "0", max: "100" });
+    for (const [v, t] of m.choices || []) inp.append(el("option", { value: v }, t));
+    inp.value = m.sensitivity ?? "";
+    box.innerHTML = "";
+    box.append(el("span", {}, "Bevægelse, følsomhed i kameraet"), inp,
+      el("button", { onclick: () => this.motion(inp.value) }, m.enabled ? "Gem følsomhed" : "Slå bevægelse til"),
+      el("span", { class: m.enabled ? "ok" : "bad" }, m.enabled ? note : "Bevægelse er slået fra i kameraet"));
   },
   async remove() {
     const c = this.editing; if (!c) return;

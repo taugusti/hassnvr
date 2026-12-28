@@ -1,5 +1,8 @@
 # Changelog
 
+## 0.18.0
+- The motion sensitivity of a Foscam or ONVIF camera can be read and set on the camera page (Indstillinger → click the camera). It is stored in the camera itself. API: `GET/POST api/config/cameras/<id>/motion {"sensitivity": …}`.
+
 ## 0.17.1
 - "Gem" also tests a camera that is switched off and shows its picture or the error. The text after saving now says what the camera really does (it said "optager" even when the camera was switched off).
 - Camera type ONVIF: the substream is tried before it is chosen, smallest first. Some cameras list streams that give no video.

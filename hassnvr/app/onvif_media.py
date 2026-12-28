@@ -66,3 +66,51 @@ async def stream_urls(host: str, port: int, user: str, password: str) -> list[st
             if uri not in urls:
                 urls.append(uri)
     return urls
+
+
+# motion sensitivity (ONVIF analytics) --------------------------------------------
+ANALYTICS_XADDR_RE = re.compile(r"<(?:[\w.-]+:)?Analytics\b[^>]*>.*?<(?:[\w.-]+:)?XAddr>\s*([^<\s]+)\s*<", re.S)
+VAC_RE = re.compile(r"<(?:[\w.-]+:)?VideoAnalyticsConfiguration\b[^>]*?\btoken=\"([^\"]+)\"")
+MODULE_RE = re.compile(r"<(?P<p>[\w.-]+:)?AnalyticsModule\b[^>]*>.*?</(?P=p)?AnalyticsModule>", re.S)
+SENS_RE = re.compile(r'(<(?:[\w.-]+:)?SimpleItem\b(?=[^>]*\bName="Sensitivity")[^>]*?\bValue=")([^"]*)(")')
+XMLNS_RE = re.compile(r'\sxmlns:[\w.-]+="[^"]*"')
+
+
+async def motion_sensitivity(host: str, port: int, user: str, password: str, value: str | None = None) -> dict:
+    """Read, or with value change, the sensitivity of the camera's motion detection. Everything else is sent back as read."""
+    cam = OnvifCamera("", host, f"rtsp://{host}", port, None)
+
+    async def call(http, url: str, body: str) -> str:
+        return await cam._post(http, url, envelope(user, password, body))
+
+    async with aiohttp.ClientSession() as http:
+        caps = await call(http, f"http://{host}:{port}/onvif/device_service",
+                          "<tds:GetCapabilities><tds:Category>All</tds:Category></tds:GetCapabilities>")
+        am, mm = ANALYTICS_XADDR_RE.search(caps), MEDIA_XADDR_RE.search(caps)
+        if not am or not mm:
+            raise RuntimeError("kameraet kan ikke indstilles over ONVIF")
+        addr = [f"http://{host}:{urlsplit(m.group(1)).port or port}{urlsplit(m.group(1)).path}" for m in (am, mm)]
+        text = await call(http, addr[1], '<trt:GetProfiles xmlns:trt="http://www.onvif.org/ver10/media/wsdl"/>')
+        tok = VAC_RE.search(text)
+        if not tok:
+            raise RuntimeError("kameraet har ingen bevægelsesdetektering over ONVIF")
+        ns = 'xmlns:tan="http://www.onvif.org/ver20/analytics/wsdl"'
+        token = f"<tan:ConfigurationToken>{html.escape(html.unescape(tok.group(1)))}</tan:ConfigurationToken>"
+
+        async def read() -> tuple[str, str, str]:
+            t = await call(http, addr[0], f"<tan:GetAnalyticsModules {ns}>{token}</tan:GetAnalyticsModules>")
+            for m in MODULE_RE.finditer(t):
+                s = SENS_RE.search(m.group(0))
+                if s:
+                    return t, m.group(0), s.group(2)
+            raise RuntimeError("kameraet viser ikke sin følsomhed over ONVIF")
+
+        text, module, current = await read()
+        if value is not None:
+            decl = " ".join(sorted({x.strip() for x in XMLNS_RE.findall(text)} | {ns}))
+            changed = SENS_RE.sub(lambda m: m.group(1) + html.escape(value) + m.group(3), module, count=1)
+            await call(http, addr[0], f"<tan:ModifyAnalyticsModules {decl}>{token}{changed}</tan:ModifyAnalyticsModules>")
+            _, module, current = await read()
+            if current != value:
+                raise RuntimeError(f"kameraet beholdt følsomheden {current}")
+    return {"enabled": True, "sensitivity": current, "choices": None, "raw": {"module": module}}
