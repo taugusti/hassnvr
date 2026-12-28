@@ -320,3 +320,123 @@ def test_frame_cmd_exact_and_where():
     assert where.classify("80.62.1.5", "80.62.1.5") == "home"
     assert where.classify("1.1.1.1", "80.62.1.5") == "remote"
     assert where.classify("", "80.62.1.5") == "unknown"
+
+
+# 0.17.0 -----------------------------------------------------------------------
+def test_foscam_settings():
+    s = settings.from_dict({"cameras": [
+        {"name": "Nord", "host": "10.0.0.8", "type": "foscam", "username": "u", "password": "p"},
+        {"name": "Hik", "host": "10.0.0.9", "type": "hikvision"},
+        {"name": "Reo", "host": "10.0.0.7", "type": "reolink"}]})
+    f, h, r = s.cameras
+    assert (f.url, f.sub_url) == ("rtsp://u:p@10.0.0.8:88/videoMain", "rtsp://u:p@10.0.0.8:88/videoSub")
+    assert f.camera_ai and f.onvif_port == 88 and f.type == "foscam"
+    assert h.url == "rtsp://10.0.0.9:554/Streaming/Channels/101" and h.onvif_port == 80 and not h.camera_ai
+    assert r.onvif_port == 8000
+    assert "hemmelig" not in settings.redact("rtsp://1.2.3.4:554/user=a_password=hemmelig_channel=0_stream=0.sdp")
+
+
+def test_cache_location():
+    recorder.configure_cache(True, 4 * 1024**3)
+    assert recorder.CACHE_ROOT.startswith("/tmp/") and recorder.CACHE_LIMIT_BYTES == 4 * 1024**3 * 15 // 100
+    recorder.configure_cache(False)
+    assert recorder.CACHE_ROOT.startswith("/var/cache/") and recorder.CACHE_LIMIT_BYTES == 4 * 1024**3
+
+
+def test_foscam_motion_and_enable():
+    from aiohttp import web
+    import foscam_events as fe
+    state = {"alarm": "0", "cfg": {"isEnable": "0", "linkage": "8", "sensitivity": "1",
+                                   **{f"schedule{i}": "0" for i in range(7)}, **{f"area{i}": "0" for i in range(10)}}}
+
+    def xml(d):
+        return web.Response(text="<CGI_Result>" + "".join(f"<{k}>{v}</{k}>" for k, v in d.items()) + "</CGI_Result>")
+
+    async def cgi(req):
+        q = dict(req.query)
+        cmd = q.pop("cmd")
+        if (q.pop("usr"), q.pop("pwd")) != ("u", "p&w"):
+            return xml({"result": "-2"})
+        if cmd == "getDevState":
+            return xml({"result": "0", "motionDetectAlarm": state["alarm"]})
+        if cmd == "getMotionDetectConfig":
+            return xml({"result": "0", **state["cfg"]})
+        if cmd == "setMotionDetectConfig":
+            state["cfg"] = q
+            state["alarm"] = "1"
+            return xml({"result": "0"})
+        return xml({"result": "-3"})          # ...Config1 is not supported by this camera
+
+    async def go():
+        app = web.Application()
+        app.router.add_get("/cgi-bin/CGIProxy.fcgi", cgi)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+        seen = []
+
+        async def on_motion(cid, on):
+            seen.append((cid, on))
+
+        fe.POLL_SECONDS = 0.02
+        url = f"rtsp://u:p%26w@127.0.0.1:{port}/videoMain"
+        off = fe.FoscamCamera("n", "Nord", url, port, on_motion)
+        t = asyncio.create_task(off.run())
+        await asyncio.sleep(0.2)
+        assert off.state == "fejl" and "slået fra" in off.last_error
+        t.cancel()
+        await fe.FoscamCamera("n", "Nord", url, port, None).enable()
+        assert state["cfg"]["isEnable"] == "1" and state["cfg"]["linkage"] == "8"
+        assert state["cfg"]["schedule3"] == str(2**48 - 1) and state["cfg"]["area9"] == "1023"
+        cam = fe.FoscamCamera("n", "Nord", url, port, on_motion)
+        t = asyncio.create_task(cam.run())
+        for a in ("1", "2", "1"):
+            state["alarm"] = a
+            await asyncio.sleep(0.15)
+        assert seen == [("n", True), ("n", False)] and cam.state == "forbundet"
+        t.cancel()
+        bad = fe.FoscamCamera("n", "Nord", url.replace("w@", "x@"), port, on_motion)
+        try:
+            await bad.enable()
+            raise AssertionError("should fail")
+        except RuntimeError as exc:
+            assert "kodeord" in str(exc)
+        await runner.cleanup()
+
+    asyncio.run(go())
+
+
+def test_onvif_stream_urls():
+    from aiohttp import web
+    import onvif_media
+
+    async def dev(req):
+        return web.Response(text=f'<tt:Media><tt:XAddr>http://192.168.1.10:{req.url.port}/onvif/media</tt:XAddr></tt:Media>')
+
+    async def media(req):
+        b = await req.text()
+        if "GetProfiles" in b:
+            def p(tok, w, h):
+                return (f'<trt:Profiles fixed="true" token="{tok}"><tt:VideoSourceConfiguration><tt:Bounds width="9"/></tt:VideoSourceConfiguration>'
+                        f'<tt:VideoEncoderConfiguration token="e"><tt:Resolution><tt:Width>{w}</tt:Width><tt:Height>{h}</tt:Height>'
+                        '</tt:Resolution></tt:VideoEncoderConfiguration></trt:Profiles>')
+            return web.Response(text=p("001", 704, 576) + p("000", 3840, 2160))
+        n = 0 if ">000<" in b else 1
+        return web.Response(text=f"<tt:Uri>rtsp://192.168.1.10:554/a?x=1&amp;stream={n}</tt:Uri>")
+
+    async def go():
+        app = web.Application()
+        app.router.add_post("/onvif/device_service", dev)
+        app.router.add_post("/onvif/media", media)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, "127.0.0.1", 0)
+        await site.start()
+        port = site._server.sockets[0].getsockname()[1]
+        assert await onvif_media.stream_urls("127.0.0.1", port, "u", "p") == (
+            "rtsp://127.0.0.1:554/a?x=1&stream=0", "rtsp://127.0.0.1:554/a?x=1&stream=1")
+        await runner.cleanup()
+
+    asyncio.run(go())

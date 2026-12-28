@@ -130,14 +130,14 @@ class HaEvents:
             elif not motion and key in self.open:
                 self.store.close_event(self.open.pop(key), now)
 
-    async def apply_ai(self, cam_id: str, motion: bool) -> None:
-        """Camera AI (ONVIF, read by the NVR itself) -> one 'kamera-AI' event while motion is on."""
+    async def apply_ai(self, cam_id: str, motion: bool, label: str = "kamera-AI") -> None:
+        """Camera AI or motion (read from the camera by the NVR itself) -> one event while it is on."""
         now = time.time()
         key = (cam_id, "onvif-ai")
         if motion and key not in self.open:
-            ev_id = self.store.open_event(cam_id, "kamera-AI", "kamera-AI", now)
+            ev_id = self.store.open_event(cam_id, label, "kamera-AI", now)
             self.open[key] = ev_id
-            LOG.info("event start: %s kamera-AI (ONVIF)", cam_id)
+            LOG.info("event start: %s %s (from the camera)", cam_id, label)
             asyncio.create_task(self.snapshot(cam_id, ev_id))
         elif not motion and key in self.open:
             self.store.close_event(self.open.pop(key), now)

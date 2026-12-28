@@ -16,6 +16,7 @@ from aiohttp import web
 import camcheck
 import chunks
 import streaminfo
+import foscam_events
 import onvif_events
 import plates as plates_mod
 import cameras as cameras_mod
@@ -25,6 +26,7 @@ import live as live_mod
 import retention
 import settings as settings_mod
 import where as where_mod
+import recorder as recorder_mod
 from recorder import Recorder
 from store import Store
 
@@ -44,9 +46,10 @@ class App:
             LOG.info("imported %d cameras from the add-on configuration", len(self.cams.list()))
         self.cfg = self._build_settings()
         self.store = Store(os.path.join(data_dir, "hassnvr.db"))
+        recorder_mod.configure_cache(self.cfg.cache_in_ram)
         self.recorders: dict[str, Recorder] = {}
         self.events = ha_events.HaEvents(self.cfg, self.store, self.snapshot)
-        self.onvif = onvif_events.OnvifEvents(lambda cid, on: self.events.apply_ai(cid, on))
+        self.onvif = onvif_events.OnvifEvents(self._camera_motion)
         self.check = camcheck.CamCheck(self.cfg)
         self._events_task: asyncio.Task | None = None
         self._check_task: asyncio.Task | None = None
@@ -61,6 +64,10 @@ class App:
         self._frame_cache: dict = {}
         self._pieces_cache: dict = {}
         self.where = where_mod.Where()
+
+    async def _camera_motion(self, cam_id: str, on: bool) -> None:
+        cam = next((c for c in self.cfg.cameras if c.id == cam_id), None)
+        await self.events.apply_ai(cam_id, on, "bevægelse" if cam and cam.type == "foscam" else "kamera-AI")
 
     def _build_settings(self) -> settings_mod.Settings:
         return settings_mod.from_dict({**self.options, "cameras": self.cams.list()})
@@ -187,6 +194,7 @@ class App:
             web.post("/api/config/cameras", self.cfg_save),
             web.post("/api/config/test", self.cfg_test),
             web.delete("/api/config/cameras/{id}", self.cfg_delete),
+            web.post("/api/config/cameras/{id}/motion", self.cfg_motion),
             web.post("/api/config/rename", self.cfg_rename),
             web.get("/rec/{path:.+}", self.recording),
             web.get("/go2rtc/{tail:.*}", self.go2rtc_proxy),
@@ -248,6 +256,12 @@ class App:
                 return web.json_response(
                     {"error": f"IP-adressen {key} bruges allerede af kameraet \"{c.get('name') or other}\""},
                     status=409)
+        stored = self.cams.get(data.get("id", "")) if data.get("id") else None
+        try:
+            data = await cameras_mod.resolve_onvif(data, stored, self.options.get("default_username"),
+                                                   self.options.get("default_password"))
+        except Exception as exc:  # noqa: BLE001
+            return web.json_response({"error": f"ONVIF: {str(exc) or 'kameraet svarer ikke'}"}, status=502)
         saved = self.cams.save(data)
         asyncio.create_task(self.apply_cameras())
         saved.pop("password", None)
@@ -265,6 +279,19 @@ class App:
         self.store.rename_camera(old, new)
         await self.apply_cameras()
         return web.json_response({"ok": True, "from": old, "to": new})
+
+    async def cfg_motion(self, req: web.Request) -> web.Response:
+        """Switch motion detection on in a Foscam camera (changes the camera's own settings)."""
+        cam = next((c for c in self.cfg.cameras if c.id == req.match_info["id"]), None)
+        if not cam:
+            raise web.HTTPNotFound()
+        if cam.type != "foscam":
+            return web.json_response({"error": "kun for Foscam-kameraer"}, status=400)
+        try:
+            await foscam_events.FoscamCamera(cam.id, cam.name, cam.url, cam.onvif_port, None).enable()
+        except Exception as exc:  # noqa: BLE001
+            return web.json_response({"error": str(exc) or exc.__class__.__name__}, status=502)
+        return web.json_response({"ok": True})
 
     async def cfg_delete(self, req: web.Request) -> web.Response:
         if not self.cams.delete(req.match_info["id"]):

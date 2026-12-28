@@ -19,6 +19,8 @@ from urllib.parse import unquote, urlsplit
 
 import aiohttp
 
+from foscam_events import FoscamCamera
+
 LOG = logging.getLogger("onvif_events")
 
 AI_TOPICS = {"tns1:RuleEngine/MotionDetector/Motion"}
@@ -206,7 +208,7 @@ class OnvifCamera:
 
 
 class OnvifEvents:
-    """Runs one OnvifCamera per camera with camera AI on; restarted when the camera list changes."""
+    """Runs one OnvifCamera (Foscam: FoscamCamera) per camera with camera AI on; restarted when the camera list changes."""
 
     def __init__(self, on_motion: Callable[[str, bool], Awaitable[None]]):
         self.on_motion = on_motion
@@ -218,13 +220,13 @@ class OnvifEvents:
         for cid in list(self.tasks):
             c = want.get(cid)
             old = self.cams[cid]
-            if not c or c.url != old_url(old) or c.onvif_port != old.port:
+            if not c or c.url != old_url(old) or c.onvif_port != old.port or kind(c) is not type(old):
                 self.tasks.pop(cid).cancel()
                 self.cams.pop(cid)
         for cid, c in want.items():
             if cid in self.tasks:
                 continue
-            oc = OnvifCamera(c.id, c.name, c.url, c.onvif_port, self.on_motion)
+            oc = kind(c)(c.id, c.name, c.url, c.onvif_port, self.on_motion)
             oc._url = c.url
             self.cams[cid] = oc
             self.tasks[cid] = asyncio.create_task(oc.run())
@@ -233,5 +235,9 @@ class OnvifEvents:
         return {cid: oc.status() for cid, oc in self.cams.items()}
 
 
-def old_url(oc: OnvifCamera) -> str:
+def kind(c) -> type:
+    return FoscamCamera if c.type == "foscam" else OnvifCamera
+
+
+def old_url(oc) -> str:
     return getattr(oc, "_url", "")

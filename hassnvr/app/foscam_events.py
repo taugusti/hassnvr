@@ -1,0 +1,132 @@
+"""Motion from Foscam cameras, which have no ONVIF events: asks the camera's own CGI every few seconds.
+
+getDevState -> motionDetectAlarm: 0 = motion detection is off, 1 = on and quiet, 2 = motion now.
+The CGI wants the login in the address, so addresses must never be logged or shown.
+"""
+from __future__ import annotations
+
+import asyncio
+import logging
+import re
+import time
+from typing import Awaitable, Callable
+from urllib.parse import unquote, urlsplit
+
+import aiohttp
+
+LOG = logging.getLogger("foscam_events")
+POLL_SECONDS = 2
+FIELD_RE = re.compile(r"<(\w+)>([^<]*)</\1>")
+ALWAYS = 2 ** 48 - 1        # one bit per half hour of the day
+ERRORS = {"-1": "ugyldig forespørgsel", "-2": "forkert brugernavn eller kodeord", "-3": "brugeren har ikke adgang (kræver administrator)",
+          "-4": "kameraet kunne ikke udføre kommandoen", "-5": "timeout i kameraet"}
+
+
+def parse(text: str) -> dict[str, str]:
+    return {k: v.strip() for k, v in FIELD_RE.findall(text)}
+
+
+def enabled_config(cfg: dict[str, str]) -> dict[str, str]:
+    """The camera's own motion settings with detection switched on. Everything the user has set is kept;
+    only an empty schedule or an empty detection area (which would never trigger) is filled in."""
+    out = {k: v for k, v in cfg.items() if k != "result"}
+    out["isEnable"] = "1"
+    sched = [f"schedule{i}" for i in range(7)]
+    if all(out.get(k, "0") in ("", "0") for k in sched):
+        out.update({k: str(ALWAYS) for k in sched})
+    areas = [k for k in out if re.fullmatch(r"area\d", k)]
+    if areas and all(out[k] in ("", "0") for k in areas):
+        out.update({k: "1023" for k in areas})
+    valid = [k for k in out if re.fullmatch(r"valid\d", k)]
+    if valid and all(out[k] in ("", "0") for k in valid):
+        out.update({"valid1": "1", "x1": "0", "y1": "0", "width1": "10000", "height1": "10000"})
+    return out
+
+
+class FoscamCamera:
+    """Same interface as onvif_events.OnvifCamera."""
+
+    def __init__(self, cam_id: str, name: str, rtsp_url: str, port: int,
+                 on_motion: Callable[[str, bool], Awaitable[None]] | None):
+        u = urlsplit(rtsp_url)
+        self.cam_id, self.name, self.port = cam_id, name, port
+        self.host = u.hostname or ""
+        self.user, self.password = unquote(u.username or ""), unquote(u.password or "")
+        self.on_motion = on_motion
+        self.motion = False
+        self.state, self.last_error = "starter", ""
+        self.last_event: float | None = None
+        self.polls = 0
+
+    async def call(self, http: aiohttp.ClientSession, cmd: str, **params: str) -> dict[str, str]:
+        try:
+            async with http.get(f"http://{self.host}:{self.port}/cgi-bin/CGIProxy.fcgi",
+                                params={"cmd": cmd, **params, "usr": self.user, "pwd": self.password},
+                                timeout=aiohttp.ClientTimeout(total=10)) as r:
+                text, status = await r.text(errors="replace"), r.status
+        except asyncio.TimeoutError:
+            raise RuntimeError("kameraet svarer ikke (timeout)") from None
+        except aiohttp.ClientError as exc:      # never pass the text on: it can hold the address with the login
+            raise RuntimeError(f"kameraet svarer ikke ({exc.__class__.__name__})") from None
+        if status != 200:
+            raise RuntimeError(f"HTTP {status}")
+        res = parse(text)
+        if res.get("result") != "0":
+            raise RuntimeError(ERRORS.get(res.get("result", ""), f"uventet svar på {cmd}"))
+        return res
+
+    async def _set(self, motion: bool) -> None:
+        if motion != self.motion:
+            self.motion, self.last_event = motion, time.time()
+            if self.on_motion:
+                await self.on_motion(self.cam_id, motion)
+
+    async def run(self) -> None:
+        backoff = 5
+        async with aiohttp.ClientSession() as http:
+            while True:
+                try:
+                    val = (await self.call(http, "getDevState")).get("motionDetectAlarm")
+                    self.polls += 1
+                    backoff = 5
+                    if val == "0":
+                        self.state, self.last_error = "fejl", "bevægelsesdetektering er slået fra i kameraet"
+                    elif val not in ("1", "2"):
+                        self.state, self.last_error = "fejl", "kameraet melder ikke bevægelse"
+                    else:
+                        self.state, self.last_error = "forbundet", ""
+                    await self._set(val == "2")
+                    await asyncio.sleep(POLL_SECONDS if val in ("1", "2") else 30)
+                except asyncio.CancelledError:
+                    await self._set(False)
+                    raise
+                except Exception as exc:  # noqa: BLE001
+                    msg = str(exc) or exc.__class__.__name__
+                    if msg != self.last_error:
+                        LOG.warning("%s: motion: %s – retrying", self.name, msg)
+                    self.state, self.last_error = "fejl", msg
+                    await self._set(False)       # never leave an event open while blind
+                    await asyncio.sleep(backoff)
+                    backoff = min(backoff * 2, 300)
+
+    async def enable(self) -> None:
+        """Switch motion detection on in the camera. Newer models use the ...Config1 commands."""
+        async with aiohttp.ClientSession() as http:
+            error = None
+            for suffix in ("1", ""):
+                try:
+                    cfg = await self.call(http, f"getMotionDetectConfig{suffix}")
+                except RuntimeError as exc:
+                    error = exc
+                    continue
+                if "isEnable" not in cfg:
+                    continue
+                await self.call(http, f"setMotionDetectConfig{suffix}", **enabled_config(cfg))
+                if (await self.call(http, f"getMotionDetectConfig{suffix}")).get("isEnable") != "1":
+                    raise RuntimeError("kameraet gemte ikke indstillingen")
+                return
+            raise error or RuntimeError("kameraet har ingen bevægelsesdetektering")
+
+    def status(self) -> dict:
+        return {"state": self.state, "error": self.last_error, "motion": self.motion, "last_event": self.last_event,
+                "pulls": self.polls, "source": "bevægelse"}

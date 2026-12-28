@@ -16,9 +16,22 @@ from settings import Camera
 from store import Store
 
 LOG = logging.getLogger("recorder")
-CACHE_ROOT = "/tmp/hassnvr-cache"
+CACHE_DISK = "/var/cache/hassnvr"      # the container disk, not part of backups
+CACHE_RAM = "/tmp/hassnvr-cache"      # /tmp is memory (tmpfs: true in config.yaml)
+CACHE_ROOT = CACHE_DISK
 CACHE_LIMIT_BYTES = 4 * 1024**3  # across all cameras
 STALL_SECONDS = 45
+
+
+def configure_cache(in_ram: bool, mem_total: int | None = None) -> None:
+    """In memory the cache spares an SD card, but it must stay small: 15 % of the memory, at most 1 GB."""
+    global CACHE_ROOT, CACHE_LIMIT_BYTES
+    CACHE_ROOT = CACHE_RAM if in_ram else CACHE_DISK
+    if in_ram:
+        mem = mem_total or os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+        CACHE_LIMIT_BYTES = min(1024**3, mem * 15 // 100)
+    else:
+        CACHE_LIMIT_BYTES = 4 * 1024**3
 
 
 def segment_start_from_name(name: str) -> float | None:

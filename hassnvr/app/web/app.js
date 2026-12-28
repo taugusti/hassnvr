@@ -1188,7 +1188,8 @@ const post = async (path, body, method = "POST") => {
   if (!r.ok) throw new Error(j.error || r.status);
   return j;
 };
-const F = ["name", "host", "type", "username", "password", "record", "rtsp_port", "url", "sub_url", "events"];
+const F = ["name", "host", "type", "username", "password", "record", "rtsp_port", "onvif_port", "url", "sub_url", "events"];
+const OWN_EVENTS = ["milesight", "foscam"];      // camera types whose own detection is used by default
 const Cams = {
   lastTest: {}, timer: null,
   list: [], editing: null, defUser: "", baseline: "", busyState: null, session: 0,
@@ -1198,6 +1199,8 @@ const Cams = {
     $("#f-test").onclick = () => this.test();
     $("#f-save").onclick = () => this.save();
     $("#f-delete").onclick = () => this.remove();
+    $("#f-motion").onclick = () => this.motionOn();
+    $("#f-type").addEventListener("change", () => { if (!this.editing) $("#f-camera_ai").checked = OWN_EVENTS.includes($("#f-type").value); });
     for (const id of [...F.map((f) => "#f-" + f), "#f-audio", "#f-enabled", "#f-camera_ai", "#f-plates"]) {
       $(id).addEventListener("input", () => this.refresh());
       $(id).addEventListener("change", () => this.refresh());
@@ -1281,7 +1284,7 @@ const Cams = {
     if (c && !c.record) $("#f-record").value = "continuous";
     $("#f-audio").checked = !!(c && c.audio);
     $("#f-plates").checked = !!(c && c.plates);
-    $("#f-camera_ai").checked = c && c.camera_ai != null ? !!c.camera_ai : ((c && c.type) || $("#f-type").value) === "milesight";
+    $("#f-camera_ai").checked = c && c.camera_ai != null ? !!c.camera_ai : OWN_EVENTS.includes((c && c.type) || $("#f-type").value);
     $("#f-enabled").checked = !(c && c.enabled === false);
     this.baseline = c ? this.snapshot() : "";
     $("#f-result").classList.add("hidden"); $("#f-result").innerHTML = "";
@@ -1299,7 +1302,7 @@ const Cams = {
   },
   data() {
     const d = {};
-    for (const f of F) { const v = $("#f-" + f).value.trim(); if (v) d[f] = f === "rtsp_port" ? +v : v; }
+    for (const f of F) { const v = $("#f-" + f).value.trim(); if (v) d[f] = f.endsWith("_port") ? +v : v; }
     d.audio = $("#f-audio").checked;
     d.camera_ai = $("#f-camera_ai").checked;
     d.plates = $("#f-plates").checked;
@@ -1326,6 +1329,8 @@ const Cams = {
     $("#f-cancel").disabled = !!busy;
     $("#f-delete").classList.toggle("hidden", !c);
     $("#f-delete").disabled = !!busy;
+    $("#f-motion").classList.toggle("hidden", !(c && c.type === "foscam" && c.enabled !== false));
+    $("#f-motion").disabled = !!busy || dirty;
     $("#cam-add").disabled = !!busy;
     $("#cam-list").classList.toggle("locked", !!busy);
     const st = $("#f-state");
@@ -1385,6 +1390,14 @@ const Cams = {
     } finally {
       if (session === this.session) this.setBusy(null);
     }
+  },
+  async motionOn() {
+    const c = this.editing; if (!c) return;
+    const r = $("#f-result"); r.classList.remove("hidden"); r.innerHTML = "";
+    this.setBusy("motion");
+    try { await post(`api/config/cameras/${encodeURIComponent(c.id)}/motion`, {}); r.append(el("div", { class: "ok" }, "✅ Bevægelsesdetektering er slået til i kameraet")); }
+    catch (e) { r.append(el("div", { class: "bad" }, "❌ " + e.message)); }
+    finally { this.setBusy(null); }
   },
   async remove() {
     const c = this.editing; if (!c) return;
@@ -1446,8 +1459,8 @@ const Status = {
     return (r.state === "off" ? "" : `<span class="${bad ? "bad" : "muted"}">${label}</span>${restarts} · `) +
       `<span class="muted">${c.segments} segmenter, ${fmtBytes(c.bytes)}${c.last ? ` · seneste ${age < 86400 ? fmtTime(c.last) : new Date(c.last * 1000).toLocaleDateString("da-DK")}` : ""}</span>` +
       (r.last_error ? `<br><span class="bad">${r.last_error}</span>` : "") +
-      (c.camera_ai ? (c.camera_ai.state === "fejl" ? `<br><span class="bad">kamera-AI: ${c.camera_ai.error}</span>`
-        : `<br><span class="muted">kamera-AI: ${c.camera_ai.state}${c.camera_ai.motion ? " – bevægelse nu" : ""}</span>`) : "");
+      (c.camera_ai ? (c.camera_ai.state === "fejl" ? `<br><span class="bad">${c.camera_ai.source || "kamera-AI"}: ${c.camera_ai.error}</span>`
+        : `<br><span class="muted">${c.camera_ai.source || "kamera-AI"}: ${c.camera_ai.state}${c.camera_ai.motion ? " – bevægelse nu" : ""}</span>`) : "");
   },
 };
 

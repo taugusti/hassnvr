@@ -31,6 +31,7 @@ def with_credentials(url: str, username: str | None, password: str | None) -> st
 
 
 def redact(url: str) -> str:
+    url = re.sub(r"(?i)(password=)[^_&/?]*", r"\1***", url)      # some cameras put it in the path
     parts = urlsplit(url)
     if "@" not in parts.netloc:
         return url
@@ -73,6 +74,7 @@ class Camera:
     camera_ai: bool = False     # read the camera's own person/vehicle AI over ONVIF
     plates: bool = False        # read number plates with HA's AI Task when an event starts
     onvif_port: int = 80
+    type: str = ""
 
     @property
     def live_stream(self) -> str:
@@ -92,6 +94,7 @@ class Settings:
     plate_ai_task: str = "ai_task.claude_ai_task"
     plate_todo: str = "todo.nummerplader"
     plate_own_entity: str = "input_text.egne_nummerplader"
+    cache_in_ram: bool = False
 
 
 def load(path: str) -> Settings:
@@ -104,7 +107,19 @@ STREAM_PATHS = {
     "milesight": ("/main", "/sub"),
     "hikvision": ("/Streaming/Channels/101", "/Streaming/Channels/102"),
     "reolink": ("/h264Preview_01_main", "/h264Preview_01_sub"),
+    "foscam": ("/videoMain", "/videoSub"),
 }
+
+
+def default_rtsp_port(c: dict) -> int:
+    return 88 if (c.get("type") or "").lower() == "foscam" else 554     # Foscam: same port as its web page
+
+
+def default_event_port(c: dict) -> int:
+    t = (c.get("type") or "").lower()
+    if t == "foscam":
+        return int(c.get("rtsp_port") or 88)
+    return 8000 if t == "reolink" else 80
 
 
 def camera_urls(c: dict) -> tuple[str, str]:
@@ -113,7 +128,7 @@ def camera_urls(c: dict) -> tuple[str, str]:
     host = (c.get("host") or "").strip()
     paths = STREAM_PATHS.get((c.get("type") or "").lower())
     if host and paths:
-        base = f"rtsp://{host}:{int(c.get('rtsp_port') or 554)}"
+        base = f"rtsp://{host}:{int(c.get('rtsp_port') or default_rtsp_port(c))}"
         url = url or base + paths[0]
         sub = sub or base + paths[1]
     return url, sub
@@ -150,9 +165,10 @@ def from_dict(raw: dict) -> Settings:
             audio=bool(c.get("audio", False)),
             events=parse_events(c.get("events")),
             bridge_camera=(c.get("bridge_camera") or "").strip(),
-            camera_ai=bool(c["camera_ai"]) if c.get("camera_ai") is not None else (c.get("type") or "").lower() == "milesight",
+            camera_ai=bool(c["camera_ai"]) if c.get("camera_ai") is not None else (c.get("type") or "").lower() in ("milesight", "foscam"),
             plates=bool(c.get("plates", False)),
-            onvif_port=int(c.get("onvif_port") or (8000 if (c.get("type") or "").lower() == "reolink" else 80)),
+            onvif_port=int(c.get("onvif_port") or default_event_port(c)),
+            type=(c.get("type") or "").lower(),
         ))
     return Settings(
         storage_path=(raw.get("storage_path") or "/media/nvr").rstrip("/"),
@@ -165,5 +181,6 @@ def from_dict(raw: dict) -> Settings:
         plate_ai_task=raw.get("plate_ai_task") or "ai_task.claude_ai_task",
         plate_todo=raw.get("plate_todo") or "todo.nummerplader",
         plate_own_entity=raw.get("plate_own_entity") or "input_text.egne_nummerplader",
+        cache_in_ram=bool(raw.get("cache_in_ram", False)),
         cameras=cams,
     )

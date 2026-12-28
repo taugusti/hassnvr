@@ -22,6 +22,7 @@ One camera connection is shared by recording, live view and snapshots (go2rtc).
 | `retention_days` | Delete recordings older than this. |
 | `max_disk_percent` | Delete the oldest recordings when the share is fuller than this. |
 | `segment_seconds` | Length of each recorded file. |
+| `cache_in_ram` | Keep recordings in memory until they are moved to the share. Use it when Home Assistant runs from an SD card. |
 | `pre_event_seconds` / `post_event_seconds` | For `record: events` cameras: how much to keep around events. |
 | `default_username` / `default_password` | Camera login used when a camera has none of its own. |
 
@@ -34,7 +35,8 @@ and saves; recording starts immediately. Advanced: RTSP port, own stream URLs, e
 camera name in ONVIF AI Bridge, audio, active.
 
 Common stream paths: Milesight `/main` and `/sub`; Hikvision `/Streaming/Channels/101` and `/102`;
-Reolink `/h264Preview_01_main` and `/h264Preview_01_sub`.
+Reolink `/h264Preview_01_main` and `/h264Preview_01_sub`; Foscam `/videoMain` and `/videoSub` on port 88.
+Type ONVIF asks the camera for its addresses.
 
 ## Camera check
 

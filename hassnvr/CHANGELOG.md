@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.17.0
+- New option `cache_in_ram` (default off): keep recordings in memory until they are moved to the share, so an SD card is not worn. The cache is then at most 15 % of the memory (max 1 GB) instead of 4 GB, so a share that is away for long loses more. Without it the cache stays on disk as before (now in `/var/cache/hassnvr`).
+- New camera types: **Foscam** (`/videoMain` and `/videoSub`, port 88) and **ONVIF** (asks the camera for its stream addresses; set the ONVIF port under Avanceret).
+- Foscam motion gives events: the camera is asked every 2 s (`getDevState`). A button on the camera switches motion detection on in the camera itself.
+- ONVIF port can be set on the camera page; before, saving a camera there removed it.
+
 ## 0.16.1
 - 👍/👎 moved from the event cards to the video: while an enlarged camera plays one of its events, the event's label and 👍/👎 show in the lower right corner of the picture. The event cards show the mark (👍/👎 and a green/red frame) and keep the filter.
 
