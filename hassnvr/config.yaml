@@ -1,5 +1,5 @@
 name: hassnvr
-version: "0.19.0"
+version: "0.20.0"
 slug: hassnvr
 description: NVR for Home Assistant – continuous recording to network storage, video wall, timeline with events and playback
 url: https://github.com/taugusti/hassnvr
@@ -12,6 +12,10 @@ init: false
 tmpfs: true
 ingress: true
 ingress_port: 8099
+ports:
+  8098/tcp: 8098
+ports_description:
+  8098/tcp: "Kameraer direkte på det lokale net, når man er hjemme (kræver login via Home Assistant)"
 panel_icon: mdi:cctv
 panel_title: Kameraer
 homeassistant_api: true

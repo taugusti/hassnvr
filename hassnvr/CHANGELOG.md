@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.20.0
+- At home over Nabu Casa, only the NVR moves to the local network – not the whole of Home Assistant. Before, the whole tab moved to Home Assistant's internal address, which stopped working when you left the house. Now the Kameraer page opens itself alone on the add-on's own port on the local network (`http://<HA's address>:8098`); other Home Assistant pages, tabs and the HA app stay where they are. When the local address stops answering (you left the house), the page goes back to the Nabu Casa address by itself; a "Home Assistant" button takes you back too.
+- Port 8098 needs a login cookie, which can only be had with a one-time ticket (valid 60 s) from the Kameraer page inside Home Assistant. The cookie (HttpOnly, 30 days) carries the Home Assistant user, so Enkel/Avanceret follows along.
+- Acceptance test M1–M6.
+
 ## 0.19.0
 - Blind zones for Foscam and ONVIF cameras: Indstillinger → click the camera → "Blinde zoner …" shows the camera's own detection grid on top of its picture; click or drag over the fields where motion is to be ignored. Stored in the camera itself, like the sensitivity. Cameras that do not offer their grid only show the sensitivity as before.
 - API: `GET api/config/cameras/<id>/motion` also gives `zones` (`cols`, `rows`, `cells`), and `POST` takes `{"cells": "1101…"}` – one character per field, row by row from the top left, `0` = blind.

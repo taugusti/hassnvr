@@ -88,7 +88,7 @@ async def states(req: web.Request) -> web.Response:
 
 
 async def config(req: web.Request) -> web.Response:
-    return web.json_response({"internal_url": None, "external_url": None})
+    return web.json_response({"internal_url": "http://127.0.0.1:8123", "external_url": None})
 
 
 async def service(req: web.Request) -> web.Response:

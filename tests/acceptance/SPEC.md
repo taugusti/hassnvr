@@ -143,6 +143,23 @@ synlige (skærmen minus den stribe de fylder).
 - **J2** [auto] Siden reagerer: skift mellem Video, Hændelser og Indstillinger tager under 2 s.
 - **J3** [auto] hassnvr's log har ingen Python-fejl (Traceback) efter testkørslen.
 
+### M. Lokal adgang (kun Kameraer skifter til det lokale net)
+Hjemme via Nabu Casa åbner Kameraer-siden sig selv alene på NVR'ens egen port på det lokale net
+(`http://<HA's adresse>:8098`). Resten af Home Assistant, andre faner og HA-appen bliver på deres adresse. Porten kræver
+en login-cookie, som kun kan fås med en engangsbillet fra Kameraer-siden i Home Assistant.
+- **M1** [auto] Den lokale port svarer 401 uden login (side, API, optagelser, live); billetten kan kun hentes via
+  Home Assistant og kun af en HA-bruger.
+- **M2** [auto] Billetten virker én gang og giver en cookie; en forfalsket billet afvises, og en billet kan ikke bruges
+  som cookie.
+- **M3** [auto] Cookien er HttpOnly/SameSite; den lokale side kender HA-brugeren (Enkel/Avanceret følger med) og den
+  Nabu Casa-adresse, man kom fra.
+- **M4** [auto] Hjemme via Nabu Casa: besked med "Bliv her", og efter 3 s går kun Kameraer-siden til den lokale port
+  (videovæggen virker der). Ude: intet skift.
+- **M5** [auto] På den lokale side: knap "Home Assistant" tilbage, og når det lokale net forsvinder (man går
+  hjemmefra), går siden selv tilbage til Nabu Casa-adressen inden for ca. 10 s.
+- **M6** [auto] Home Assistant-appen skifter ikke (den har sit eget skift mellem lokal og ekstern adresse).
+- **M7** [manuel] På en rigtig telefon/pc: hjemme via Nabu Casa → lokal side; gå ud af wifi → tilbage til Nabu Casa.
+
 ### K. Vemmingbund (Foscam- og ONVIF-kameraer, fra 0.17.0)
 Testmiljøet har to ekstra kameraer, som testen selv tilføjer via Indstillinger: et Foscam-kamera (orange,
 127.0.0.6, bevægelse via kameraets CGI) og et ONVIF-kamera (turkis, 127.0.0.7, som oplyser tre strømme: 1920×1080,
@@ -193,6 +210,7 @@ kamera-AI er forbundet, nye optagelser de sidste 5 min, et klip kan hentes, inge
 
 ## Ændringslog for testen
 - 2026-12-28: første version (A–K).
+- 2026-12-28: M1–M7 (kun Kameraer skifter til lokal adresse).
 - 2026-12-28: K11–K13 (Vemmingbund uden AI-detektor, kodeord i RTSP-adressen).
 - 2026-12-28: I6–I9 (zoom fylder skærmen på pc og telefon, portræt og liggende). K dækker Vemmingbund-ændringerne i 0.17.0–0.18.0.
 - 2026-12-28: K14–K18 og L14 (blinde zoner, 0.19.0). D3 måler nu inde i én optagelse; den fejlede tilfældigt ved filskift

@@ -1517,26 +1517,69 @@ const Status = {
   },
 };
 
-/* ---------------- at home over Nabu Casa? switch to the local address ----------------
-   The page can't fetch video from http://<HA's address> while it is shown on https://….nabu.casa (the browser
-   blocks it), so the whole page moves to HA's internal URL. Not in the Home Assistant app (it switches
-   between its own internal and external URL), and "Bliv her" is remembered in this browser. */
-async function goLocalIfHome() {
-  let loc;
-  try { loc = window.top.location; void loc.pathname; } catch (e) { loc = location; }
+/* ---------------- at home over Nabu Casa? only the NVR moves to the local network ----------------
+   Video over Nabu Casa goes out to the internet and back. At home, the NVR page opens itself alone on the add-on's
+   own local port (http://<HA's address>:8098, see localaccess.py) – the rest of Home Assistant, other tabs and the
+   HA app stay on their address. When the local address stops answering (you left the house), the page goes back
+   to the Nabu Casa address by itself. Not in the Home Assistant app; "Bliv her" is remembered in this browser. */
+const LOCAL_MODE = location.port === "8098";
+
+function banner(text, ...extra) {
+  const bar = el("div", { style: "position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:9999;background:#1f6feb;color:#fff;padding:8px 14px;border-radius:8px;font-size:14px;box-shadow:0 2px 8px #0006;max-width:92vw" },
+    text, ...extra);
+  document.body.append(bar);
+  return bar;
+}
+
+function topLocation() {
+  try { const l = window.top.location; void l.pathname; return l; } catch (e) { return location; }
+}
+
+async function goLocalIfHome(loc = topLocation()) {     // loc: given by the acceptance test (M4)
+  if (LOCAL_MODE) return watchLocal();
   const host = loc.hostname;
   if (loc.protocol !== "https:" || /^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|127\.)/.test(host) || host.endsWith(".local")) return;
   if (/Home Assistant\//.test(navigator.userAgent)) return;
   try { if (localStorage.getItem("nvr-stay-remote") === "1") return; } catch (e) {}
-  let w;
+  let w, t;
   try { w = await api("api/where"); } catch (e) { return; }
   if (w.where !== "home" || !w.internal_url) return;
-  const target = w.internal_url + loc.pathname + loc.hash;
-  const bar = el("div", { style: "position:fixed;left:50%;top:10px;transform:translateX(-50%);z-index:9999;background:#1f6feb;color:#fff;padding:8px 14px;border-radius:8px;font-size:14px;box-shadow:0 2px 8px #0006" },
-    "Du er hjemme – skifter til den lokale adresse (hurtigere video) … ",
+  const back = loc.origin + loc.pathname;
+  try { t = await api(`api/local-ticket?back=${encodeURIComponent(back)}&h=${encodeURIComponent(location.hash)}`); } catch (e) { return; }
+  const bar = banner("Du er hjemme – Kameraer skifter til det lokale net (hurtigere video). Resten af Home Assistant bliver, hvor det er … ",
     el("button", { style: "margin-left:8px", onclick: () => { clearTimeout(go); bar.remove(); try { localStorage.setItem("nvr-stay-remote", "1"); } catch (e) {} } }, "Bliv her"));
-  document.body.append(bar);
-  const go = setTimeout(() => { loc.href = target; }, 3000);
+  const go = setTimeout(() => { loc.href = t.url; }, 3000);
+}
+
+/* On the local port: notice when the home network is gone and go back to the Nabu Casa address. */
+async function watchLocal() {
+  let back = null, fails = 0, busy = false, warned = null;
+  try { back = (await api("api/where")).back; } catch (e) {}
+  if (back) {
+    const home = el("a", { href: back, title: "Home Assistant via den almindelige adresse",
+      style: "position:fixed;right:10px;bottom:10px;z-index:60;background:#0008;color:#fff;padding:4px 10px;border-radius:6px;font-size:13px;text-decoration:none" }, "Home Assistant");
+    document.body.append(home);
+  }
+  const check = async () => {
+    if (busy) return;
+    busy = true;
+    let ok = false;
+    try {
+      const r = await fetch("api/where", { cache: "no-store", signal: AbortSignal.timeout(3000) });
+      ok = r.ok;
+    } catch (e) { ok = false; }
+    busy = false;
+    fails = ok ? 0 : fails + 1;
+    if (ok && warned) { warned.remove(); warned = null; }
+    if (fails >= 2) {
+      if (back) { location.href = back + location.hash; return; }
+      if (!warned) warned = banner("Det lokale net svarer ikke – åbn Kameraer i Home Assistant.");
+    }
+  };
+  setInterval(check, 5000);
+  addEventListener("online", check);
+  addEventListener("offline", check);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
 }
 
 /* Deep link: #play=<camera>@<unix time> (also read from the Home Assistant page around the ingress frame,

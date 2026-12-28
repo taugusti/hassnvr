@@ -10,6 +10,8 @@ import signal
 import sys
 import time
 
+from urllib.parse import quote
+
 import aiohttp
 from aiohttp import web
 
@@ -24,6 +26,7 @@ import cameras as cameras_mod
 import go2rtc
 import ha_events
 import live as live_mod
+import localaccess
 import retention
 import settings as settings_mod
 import where as where_mod
@@ -65,6 +68,7 @@ class App:
         self._frame_cache: dict = {}
         self._pieces_cache: dict = {}
         self.where = where_mod.Where()
+        self.local = localaccess.LocalAccess(data_dir)
 
     async def _camera_motion(self, cam_id: str, on: bool) -> None:
         cam = next((c for c in self.cfg.cameras if c.id == cam_id), None)
@@ -167,8 +171,9 @@ class App:
 
     # web --------------------------------------------------------------------
     def routes(self) -> web.Application:
-        app = web.Application(client_max_size=1024**2)
+        app = web.Application(client_max_size=1024**2, middlewares=[self.local.middleware])
         app.add_routes([
+            web.get("/api/local-ticket", self.api_local_ticket),
             web.get("/", self.index),
             web.get("/api/cameras", self.api_cameras),
             web.get("/api/status", self.api_status),
@@ -593,9 +598,29 @@ class App:
         if self.http:
             await self.where.refresh(self.http)
         ip = where_mod.client_ip(req.headers.get("X-Forwarded-For"), req.remote)
-        res = {"where": where_mod.classify(ip, self.where.home_ip), "internal_url": self.where.internal_url}
+        res = {"where": where_mod.classify(ip, self.where.home_ip), "internal_url": self.where.internal_url,
+               "local_port": localaccess.PORT, "back": req.headers.get("X-Hassnvr-Back") or None}
         LOG.debug("where: %s (xff=%s) -> %s", ip, req.headers.get("X-Forwarded-For"), res["where"])
         return web.json_response(res, headers={"Cache-Control": "no-store"})
+
+    async def api_local_ticket(self, req: web.Request) -> web.Response:
+        """Ingress only: a one-time link that opens the NVR alone on the local network (see localaccess.py)."""
+        from urllib.parse import urlsplit
+        user = req.headers.get("X-Remote-User-Id", "")
+        if not user:
+            return web.json_response({"error": "ukendt bruger"}, status=403)
+        if self.http:
+            await self.where.refresh(self.http)
+        host = urlsplit(self.where.internal_url or "").hostname
+        if not host:
+            return web.json_response({"error": "Home Assistant har ingen lokal adresse"}, status=404)
+        back = req.query.get("back", "")
+        if not back.startswith("https://"):
+            back = ""
+        t = self.local.ticket(user, req.headers.get("X-Remote-User-Display-Name", ""), back)
+        h = req.query.get("h", "")
+        url = f"http://{host}:{localaccess.PORT}/local/login?t={t}" + (f"&h={quote(h)}" if h else "")
+        return web.json_response({"url": url}, headers={"Cache-Control": "no-store"})
 
     async def pieces(self, req: web.Request) -> web.Response:
         """Key frames of one recording, so the browser can fetch it in small pieces (see chunks.py)."""
@@ -770,7 +795,8 @@ async def amain(options_path: str) -> None:
     await app.start()
     runner = web.AppRunner(app.routes(), access_log=None)
     await runner.setup()
-    await web.TCPSite(runner, "0.0.0.0", 8099).start()
+    await web.TCPSite(runner, "0.0.0.0", 8099).start()              # ingress (Home Assistant checks the user)
+    await web.TCPSite(runner, "0.0.0.0", localaccess.PORT).start()  # local network, session cookie (localaccess.py)
     LOG.info("hassnvr %s running: %d cameras, storage %s", VERSION, len(cfg.cameras), cfg.storage_path)
     stop = asyncio.Event()
     loop = asyncio.get_running_loop()

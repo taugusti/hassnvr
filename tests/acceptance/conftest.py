@@ -27,7 +27,9 @@ APP = os.path.join(REPO, "hassnvr", "app")
 sys.path.insert(0, os.path.join(HERE, "harness"))
 import samples  # noqa: E402
 
-BASE = "http://127.0.0.1:8099/"
+BASE = "http://127.0.0.1:8099/"        # the ingress port (Home Assistant has checked the user)
+LOCAL = "http://127.0.0.1:8098/"       # the local-network port (session cookie, see localaccess.py)
+HOME_IP = "80.71.130.7"                # the home's public IP in the test (must not be a private or documentation range)
 FAKE = "http://127.0.0.1:18123"
 CHROME = os.environ.get("CHROME", "/usr/bin/google-chrome")
 OUT = os.path.join(HERE, "out")
@@ -134,7 +136,8 @@ def world():
                HASSNVR_TEST_MAP=map_file, HASSNVR_SUPERVISOR="http://127.0.0.1:18123", SUPERVISOR_TOKEN="test",
                HASSNVR_DATA=os.path.join(tmp, "data"), HASSNVR_CACHE=os.path.join(tmp, "cache"),
                HASSNVR_GO2RTC_CONFIG=os.path.join(tmp, "go2rtc.yaml"),
-               HASSNVR_PLATE_DIR=os.path.join(tmp, "plates"), HASSNVR_VERSION="acceptance")
+               HASSNVR_PLATE_DIR=os.path.join(tmp, "plates"), HASSNVR_VERSION="acceptance",
+               HASSNVR_HOME_IP=HOME_IP)
     os.makedirs(env["HASSNVR_DATA"])
     states = {"binary_sensor.test_pir": "off", "binary_sensor.test_have": "off",
               "input_text.egne_nummerplader": "CJ35202,ES73097"}
@@ -180,8 +183,11 @@ def browser():
 class Page:
     """A browser page on the NVR with JS errors collected."""
 
-    def __init__(self, browser, width=1400, height=900, mobile=False, user="thomas"):
-        kw = dict(viewport={"width": width, "height": height}, extra_http_headers={"X-Remote-User-Id": user})
+    def __init__(self, browser, width=1400, height=900, mobile=False, user="thomas", headers=None, user_agent=None):
+        h = {"X-Remote-User-Id": user} if user else {}        # user=None: not through ingress (local port, M)
+        kw = dict(viewport={"width": width, "height": height}, extra_http_headers={**h, **(headers or {})})
+        if user_agent:
+            kw["user_agent"] = user_agent
         if mobile:
             kw.update(has_touch=True, is_mobile=True)
         self.ctx = browser.new_context(**kw)

@@ -64,7 +64,9 @@ class Where:
         if time.time() - self._at < REFRESH:
             return
         self._at = time.time()
-        for url in LOOKUP:
+        if os.environ.get("HASSNVR_HOME_IP"):                  # acceptance test
+            self.home_ip = os.environ["HASSNVR_HOME_IP"]
+        for url in ([] if self.home_ip and os.environ.get("HASSNVR_HOME_IP") else LOOKUP):
             try:
                 async with http.get(url, timeout=aiohttp.ClientTimeout(total=5)) as r:
                     if r.status == 200:
