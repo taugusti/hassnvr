@@ -143,7 +143,7 @@ synlige (skærmen minus den stribe de fylder).
 - **J2** [auto] Siden reagerer: skift mellem Video, Hændelser og Indstillinger tager under 2 s.
 - **J3** [auto] hassnvr's log har ingen Python-fejl (Traceback) efter testkørslen.
 
-### K. Vemmingbund (Foscam- og ONVIF-kameraer, 0.17.x)
+### K. Vemmingbund (Foscam- og ONVIF-kameraer, fra 0.17.0)
 Testmiljøet har to ekstra kameraer, som testen selv tilføjer via Indstillinger: et Foscam-kamera (orange,
 127.0.0.6, bevægelse via kameraets CGI) og et ONVIF-kamera (turkis, 127.0.0.7, som oplyser tre strømme: 1920×1080,
 640×360 og en 320×180 der ikke giver video).
@@ -170,6 +170,12 @@ ONVIF-kameraets bevægelsesalarm via en HA-sensor). Det dækkes af K3, K11 og K1
 - **K13** [auto] Kameraer, der har kodeordet inde i RTSP-adressen (fx `/user=…_password=…_channel=…`, som Vemmingbunds
   terrassekamera): kodeordet sendes aldrig til browseren og står ikke i loggen, og den rigtige adresse bevares, når
   kameraet gemmes fra formularen.
+- **K14** [auto] Foscam: blinde zoner klikkes af i kameraets gitter (10×10) oven på billedet fra det rigtige kamera,
+  gemmes i kameraet uden at ændre andre indstillinger, vises igen bagefter og kan fjernes.
+- **K15** [auto] ONVIF: blinde zoner kan trækkes op og gemmes i kameraets eget gitter (22×18); følsomheden er uændret.
+- **K16** [auto] Alle felter kan ikke gøres blinde, "Fortryd" virker, og et kamera uden zoner viser stadig følsomheden.
+- **K17** [auto] Telefon: zone-billedet passer i skærmens bredde, og et tryk skifter et felt.
+- **K18** [manuel] På et rigtigt kamera: gå gennem en blind zone (ingen hændelse) og uden for den (hændelse).
 - **K8** [manuel] `cache_in_ram` slået til (Vemmingbund, SD-kort): optagelser kommer stadig på lageret, og
   hukommelsen fyldes ikke op (tjekkes i røgtesten på Vemmingbund).
 
@@ -189,3 +195,5 @@ kamera-AI er forbundet, nye optagelser de sidste 5 min, et klip kan hentes, inge
 - 2026-12-28: første version (A–K).
 - 2026-12-28: K11–K13 (Vemmingbund uden AI-detektor, kodeord i RTSP-adressen).
 - 2026-12-28: I6–I9 (zoom fylder skærmen på pc og telefon, portræt og liggende). K dækker Vemmingbund-ændringerne i 0.17.0–0.18.0.
+- 2026-12-28: K14–K18 og L14 (blinde zoner, 0.19.0). D3 måler nu inde i én optagelse; den fejlede tilfældigt ved filskift
+  (også i 0.18.2). Filskiftet testes i D4.

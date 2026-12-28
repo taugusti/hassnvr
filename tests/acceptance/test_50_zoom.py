@@ -47,6 +47,11 @@ def test_d2(page):
 def test_d3(page):
     """D3 Afspilning: video inden for 8 s, bevæger sig, rigtigt kamera, uret følger videoen"""
     t = a_recording("dor", 60)
+    # start 1 s into a recording: the frame counter belongs to one <video>, and the player changes to the other one
+    # at the next recording, which made this measurement fail at random (crossing the boundary is D4)
+    seg = next(s for s in api(f"api/segments?camera=dor&start={t - 60}&end={t + 60}")
+               if s["start"] <= t <= s["end"] and s["end"] - s["start"] >= 8)
+    t = seg["start"] + 1
     pg = page().open()
     open_cam(pg, "dor", t)
     t0 = time.time()

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.19.0
+- Blind zones for Foscam and ONVIF cameras: Indstillinger → click the camera → "Blinde zoner …" shows the camera's own detection grid on top of its picture; click or drag over the fields where motion is to be ignored. Stored in the camera itself, like the sensitivity. Cameras that do not offer their grid only show the sensitivity as before.
+- API: `GET api/config/cameras/<id>/motion` also gives `zones` (`cols`, `rows`, `cells`), and `POST` takes `{"cells": "1101…"}` – one character per field, row by row from the top left, `0` = blind.
+
 ## 0.18.3
 - Security: a camera password inside the RTSP address itself (e.g. `/user=…_password=…_channel=0…`, as some ONVIF cameras report it) was sent to the browser on the settings page. It is now shown as `***`; saving or testing the camera from the form keeps the real address.
 - Acceptance test K11–K13: Vemmingbund without the AI detector (events only from the cameras' own motion; a detector sensor going "unavailable" makes no event and recording goes on) and the password-in-address case.

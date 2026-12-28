@@ -1393,30 +1393,64 @@ const Cams = {
       if (session === this.session) this.setBusy(null);
     }
   },
-  /* the motion settings in the camera itself (Foscam, ONVIF) – saved with their own button */
-  async motion(value) {
+  /* the motion settings in the camera itself (Foscam, ONVIF) – saved with their own buttons */
+  async motion(change) {
     const c = this.editing, box = $("#f-motion"), session = this.session;
     const show = !!(c && ["foscam", "onvif"].includes(c.type) && c.enabled !== false);
     box.classList.toggle("hidden", !show); box.innerHTML = "";
     if (!show) return;
-    box.append(el("span", { class: "muted" }, value === undefined ? "Henter kameraets bevægelsesindstilling …" : "Gemmer i kameraet …"));
+    box.append(el("span", { class: "muted" }, change ? "Gemmer i kameraet …" : "Henter kameraets bevægelsesindstilling …"));
     const url = `api/config/cameras/${encodeURIComponent(c.id)}/motion`;
     let m, note = "";
-    try { m = value === undefined ? await api(url) : await post(url, { sensitivity: value }); if (value !== undefined) note = "✓ Gemt i kameraet"; }
+    try { m = change ? await post(url, change) : await api(url); if (change) note = "✓ Gemt i kameraet"; }
     catch (e) {
       if (session !== this.session) return;
-      box.innerHTML = ""; box.append(el("span", { class: "muted" }, "Kameraets følsomhed kan ikke " + (value === undefined ? "læses" : "ændres") + ": " + e.message));
-      if (value !== undefined) box.append(el("button", { onclick: () => this.motion() }, "Hent igen"));
+      box.innerHTML = ""; box.append(el("span", { class: "muted" }, "Kameraets bevægelsesindstilling kan ikke " + (change ? "ændres" : "læses") + ": " + e.message));
+      if (change) box.append(el("button", { onclick: () => this.motion() }, "Hent igen"));
       return;
     }
     if (session !== this.session) return;
     const inp = m.choices ? el("select", {}) : el("input", { type: "number", min: "0", max: "100" });
     for (const [v, t] of m.choices || []) inp.append(el("option", { value: v }, t));
     inp.value = m.sensitivity ?? "";
+    const zones = m.zones && m.enabled ? this.zones(c, m.zones) : null;
     box.innerHTML = "";
     box.append(el("span", {}, "Bevægelse, følsomhed i kameraet"), inp,
-      el("button", { onclick: () => this.motion(inp.value) }, m.enabled ? "Gem følsomhed" : "Slå bevægelse til"),
-      el("span", { class: m.enabled ? "ok" : "bad" }, m.enabled ? note : "Bevægelse er slået fra i kameraet"));
+      // zones that are drawn but not saved go along, so they are not lost when the box is redrawn
+      el("button", { onclick: () => this.motion({ sensitivity: inp.value, ...(zones && zones.changed() ? { cells: zones.cells() } : {}) }) }, m.enabled ? "Gem følsomhed" : "Slå bevægelse til"),
+      zones ? zones.button : "",
+      el("span", { class: m.enabled ? "ok" : "bad" }, m.enabled ? note : "Bevægelse er slået fra i kameraet"),
+      zones ? zones.editor : "");
+  },
+  /* blind zones: the camera's own grid on top of its picture; click or drag to switch fields between watched and blind */
+  zones(c, z) {
+    let cells = [...z.cells], paint = null;
+    const st = CAMERAS.find((x) => x.id === c.id);
+    const blind = () => cells.filter((v) => v === "0").length;
+    const button = el("button", { class: "zones-open", onclick: () => { editor.classList.toggle("hidden"); draw(); } });
+    const grid = el("div", { class: "zone-grid" });
+    grid.style.gridTemplateColumns = `repeat(${z.cols}, 1fr)`; grid.style.gridTemplateRows = `repeat(${z.rows}, 1fr)`;
+    cells.forEach((_, i) => { const d = el("div", {}); d.dataset.i = i; grid.append(d); });
+    const info = el("span", { class: "muted" });
+    const save = el("button", { class: "primary zones-save", onclick: () => this.motion({ cells: cells.join("") }) }, "Gem zoner");
+    const changed = () => cells.join("") !== z.cells;
+    const draw = () => {
+      cells.forEach((v, i) => grid.children[i].classList.toggle("blind", v === "0"));
+      button.textContent = blind() ? `Blinde zoner (${blind()} af ${cells.length} felter) …` : "Blinde zoner …";
+      info.textContent = blind() === cells.length ? "Mindst ét felt skal være aktivt." : "Klik eller træk over de felter, hvor bevægelse skal ignoreres (røde).";
+      save.disabled = !changed() || blind() === cells.length;
+    };
+    const at = (e) => { const d = document.elementFromPoint(e.clientX, e.clientY); return d && d.parentElement === grid ? +d.dataset.i : null; };
+    grid.addEventListener("pointerdown", (e) => { const i = at(e); if (i === null) return; e.preventDefault(); grid.setPointerCapture(e.pointerId); paint = cells[i] === "1" ? "0" : "1"; cells[i] = paint; draw(); });
+    grid.addEventListener("pointermove", (e) => { if (paint === null) return; const i = at(e); if (i !== null && cells[i] !== paint) { cells[i] = paint; draw(); } });
+    for (const t of ["pointerup", "pointercancel"]) grid.addEventListener(t, () => { paint = null; });
+    const img = el("img", { alt: "", draggable: "false", src: `go2rtc/api/frame.jpeg?src=${encodeURIComponent(st ? st.live : c.id)}&t=${Date.now()}` });
+    const editor = el("div", { class: "zones hidden" }, el("div", { class: "zone-pic" }, img, grid),
+      el("div", { class: "form-actions" }, save,
+        el("button", { onclick: () => { cells = [...z.cells]; draw(); } }, "Fortryd"),
+        el("button", { onclick: () => { cells = cells.map(() => "1"); draw(); } }, "Ingen blinde zoner"), info));
+    draw();
+    return { button, editor, changed, cells: () => cells.join("") };
   },
   async remove() {
     const c = this.editing; if (!c) return;

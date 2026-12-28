@@ -146,8 +146,17 @@ def onvif_app(port: int) -> web.Application:
         if "GetAnalyticsModules" in body:                          # motion sensitivity (0.18.0)
             return soap('<tan:GetAnalyticsModulesResponse><tan:AnalyticsModule Name="MyCellMotionModule" '
                         'Type="tt:CellMotionEngine"><tt:Parameters><tt:SimpleItem Name="Sensitivity" '
-                        f'Value="{cam["sensitivity"]}"/></tt:Parameters></tan:AnalyticsModule>'
+                        f'Value="{cam["sensitivity"]}"/><tt:ElementItem Name="Layout"><tt:CellLayout Columns="22" Rows="18"/>'
+                        '</tt:ElementItem></tt:Parameters></tan:AnalyticsModule>'
                         "</tan:GetAnalyticsModulesResponse>")
+        if "GetRules" in body:                                     # blind zones (0.19.0)
+            if cam["cells"] is None:
+                return web.Response(status=400, text="<s:Text>not supported</s:Text>")
+            return soap('<tan:GetRulesResponse><tan:Rule Name="MyMotionDetectorRule" Type="tt:CellMotionDetector"><tt:Parameters>'
+                        f'<tt:SimpleItem Name="ActiveCells" Value="{cam["cells"]}"/></tt:Parameters></tan:Rule></tan:GetRulesResponse>')
+        if "ModifyRules" in body:
+            cam["cells"] = body.split('Name="ActiveCells"')[1].split('Value="')[1].split('"')[0]
+            return soap("<tan:ModifyRulesResponse/>")
         if "ModifyAnalyticsModules" in body:
             cam["sensitivity"] = body.split('Name="Sensitivity"')[1].split('Value="')[1].split('"')[0]
             return soap("<tan:ModifyAnalyticsModulesResponse/>")
@@ -181,8 +190,10 @@ def onvif_app(port: int) -> web.Application:
 async def set_onvif(req: web.Request) -> web.Response:
     port = int(req.match_info["port"])
     d = await req.json()
+    if "cells" in d:                       # None: a camera that does not show its zones
+        ONVIF[port]["cells"] = d["cells"]
     if "motion" not in d:
-        return web.json_response({"motion": ONVIF[port]["motion"], "sensitivity": ONVIF[port]["sensitivity"]})
+        return web.json_response({k: ONVIF[port][k] for k in ("motion", "sensitivity", "cells")})
     ONVIF[port]["motion"] = bool(d["motion"])
     await ONVIF[port]["queue"].put(bool(d["motion"]))
     return web.json_response({"ok": True})
@@ -210,10 +221,11 @@ def foscam_app(port: int) -> web.Application:
             return res(motionDetectAlarm=(2 if cam["motion"] else 1) if cam["enabled"] else 0)
         if cmd == "getMotionDetectConfig1":
             return res(isEnable=int(cam["enabled"]), linkage=0, sensitivity=cam["sensitivity"],
-                       **{f"schedule{i}": 0 for i in range(7)}, **{f"area{i}": 0 for i in range(10)})
+                       **{f"schedule{i}": 0 for i in range(7)}, **cam["area"])
         if cmd == "setMotionDetectConfig1":
             cam["enabled"] = q.get("isEnable") == "1"
             cam["sensitivity"] = q.get("sensitivity", cam["sensitivity"])
+            cam["area"] = {f"area{i}": q.get(f"area{i}", "0") for i in range(10)}
             cam["set"] = dict(q)
             return res()
         return res(result=-1)
@@ -246,13 +258,14 @@ async def main(onvif: list[tuple[str, int]], foscam: list[tuple[str, int]]) -> N
     await web.TCPSite(r, "127.0.0.1", 18123).start()
     runners.append(r)
     for ip, p in onvif:
-        ONVIF[p] = {"motion": False, "queue": asyncio.Queue(), "ip": ip, "sensitivity": "50"}
+        ONVIF[p] = {"motion": False, "queue": asyncio.Queue(), "ip": ip, "sensitivity": "50", "cells": "0P8A8A=="}
         rr = web.AppRunner(onvif_app(p))
         await rr.setup()
         await web.TCPSite(rr, ip, p).start()
         runners.append(rr)
     for ip, p in foscam:
-        FOSCAM[p] = {"enabled": False, "motion": False, "requests": 0, "sensitivity": "1"}
+        FOSCAM[p] = {"enabled": False, "motion": False, "requests": 0, "sensitivity": "1",
+                     "area": {f"area{i}": 0 for i in range(10)}}
         rr = web.AppRunner(foscam_app(p))
         await rr.setup()
         await web.TCPSite(rr, ip, p).start()

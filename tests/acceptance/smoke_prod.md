@@ -18,3 +18,4 @@ en ny version er installeret – på hvert system hvor hassnvr er installeret (O
 | L11 | Vemmingbund: Foscam-bevægelse | `api/status` | Foscam-kameraer: `camera_ai.<id>.state = forbundet` |
 | L12 | Vemmingbund: cache i hukommelsen | `api/cameras` | med `cache_in_ram`: segmenter flyttes stadig til lageret (L6) |
 | L13 | Ingen kodeord til browseren | `api/config/cameras` | ingen `password=` med andet end `***` i `url`/`sub_url` |
+| L14 | Vemmingbund: følsomhed og zoner kan læses | `api/config/cameras/<id>/motion` for hvert Foscam-/ONVIF-kamera | `sensitivity` udfyldt og `zones` med kameraets gitter (Foscam 10×10, Terrasse 22×18) |

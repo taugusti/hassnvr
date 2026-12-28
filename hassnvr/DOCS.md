@@ -36,6 +36,9 @@ camera name in ONVIF AI Bridge, audio, active.
 
 Common stream paths: Milesight `/main` and `/sub`; Hikvision `/Streaming/Channels/101` and `/102`;
 Reolink `/h264Preview_01_main` and `/h264Preview_01_sub`; Foscam `/videoMain` and `/videoSub` on port 88.
+
+For Foscam and ONVIF cameras, the camera page also shows the camera's own motion sensitivity and "Blinde zoner …":
+click or drag over the fields in the picture where motion is to be ignored. Both are stored in the camera.
 Type ONVIF asks the camera for its addresses.
 
 ## Camera check

@@ -284,26 +284,29 @@ class App:
         return web.json_response({"ok": True, "from": old, "to": new})
 
     async def cfg_motion(self, req: web.Request) -> web.Response:
-        """GET: the camera's own motion settings. POST {"sensitivity": …}: change them in the camera itself."""
+        """GET: the camera's own motion settings. POST {"sensitivity": …, "cells": "1101…"}: change them in the
+        camera itself; cells has one character per field of "zones", "0" = blind."""
         cam = next((c for c in self.cfg.cameras if c.id == req.match_info["id"]), None)
         if not cam:
             raise web.HTTPNotFound()
-        value = None
+        value = cells = None
         if req.method == "POST" and req.can_read_body:
-            value = (await req.json()).get("sensitivity")
-            value = str(value) if value not in (None, "") else None
+            body = await req.json()
+            value, cells = (str(body[k]) if body.get(k) not in (None, "") else None for k in ("sensitivity", "cells"))
         try:
             fc = foscam_events.FoscamCamera(cam.id, cam.name, cam.url, cam.onvif_port, None)
             if cam.type == "foscam":
-                res = await (fc.set_motion(value) if req.method == "POST" else fc.motion_config())
+                res = await (fc.set_motion(value, cells) if req.method == "POST" else fc.motion_config())
             elif cam.type == "onvif":
-                res = await onvif_media.motion_sensitivity(fc.host, cam.onvif_port, fc.user, fc.password, value)
+                res = await onvif_media.motion_settings(fc.host, cam.onvif_port, fc.user, fc.password, value, cells)
             else:
                 return web.json_response({"error": "kun for Foscam- og ONVIF-kameraer"}, status=400)
         except Exception as exc:  # noqa: BLE001
             return web.json_response({"error": str(exc) or exc.__class__.__name__}, status=502)
         if value is not None:
             LOG.info("%s: motion sensitivity in the camera set to %s", cam.name, value)
+        if cells is not None:
+            LOG.info("%s: blind zones in the camera changed: %d of %d fields are blind", cam.name, cells.count("0"), len(cells))
         return web.json_response(res)
 
     async def cfg_delete(self, req: web.Request) -> web.Response:

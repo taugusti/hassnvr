@@ -104,6 +104,12 @@ details { margin: 6px 0 12px; } summary { cursor: pointer; color: var(--muted); 
 button:disabled { opacity: .4; cursor: not-allowed; }
 button.primary:disabled { background: var(--panel2); border-color: var(--line); color: var(--muted); }
 .camcard.selected { outline: 2px solid var(--accent); }
+.zones { flex-basis: 100%; }
+.zone-pic { position: relative; max-width: 800px; aspect-ratio: 16/9; margin: 6px 0 10px; background: #000; }
+.zone-pic img { position: absolute; width: 100%; height: 100%; object-fit: fill; }
+.zone-grid { position: absolute; inset: 0; display: grid; cursor: crosshair; touch-action: none; user-select: none; }
+.zone-grid div { border: 1px solid rgba(255, 255, 255, .22); }
+.zone-grid div.blind { background: rgba(220, 38, 38, .55); }
 .cam-list.locked { pointer-events: none; opacity: .5; }
 
 /* video page */

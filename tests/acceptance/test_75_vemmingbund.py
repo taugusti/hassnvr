@@ -208,3 +208,100 @@ def test_k13(page, world):
     assert not leaks()
     assert secret not in open(os.path.join(OUT, "hassnvr.log"), errors="replace").read(), "kodeordet står i loggen"
     http("DELETE", BASE + "api/config/cameras/kode_i_url")
+
+
+def open_zones(pg, cid):
+    pg.p.click(f".camcard[data-id='{cid}']")
+    pg.p.wait_for_selector("#f-motion .zones-open", timeout=15000)
+    pg.p.click("#f-motion .zones-open")
+    pg.p.wait_for_function("(() => { const i = document.querySelector('#f-motion .zone-pic img'); return i && i.naturalWidth > 0; })()", timeout=15000)
+    pg.p.locator("#f-motion .zone-pic").scroll_into_view_if_needed()
+
+
+def field(pg, cols, rows, col, row):
+    """the middle of a field on the screen, from the picture's own size"""
+    b = pg.p.locator("#f-motion .zone-pic").bounding_box()
+    return b["x"] + b["width"] * (col + .5) / cols, b["y"] + b["height"] * (row + .5) / rows
+
+
+def save_zones(pg):
+    pg.p.click("#f-motion .zones-save")
+    pg.p.wait_for_selector("#f-motion .ok:has-text('Gemt i kameraet')", timeout=15000)
+
+
+def test_k14(page):
+    """K14 Foscam: blinde zoner klikkes af på kamerabilledet, gemmes i kameraet og kan fjernes igen"""
+    pg = page().open("cameras", 2500)
+    open_zones(pg, "foscam")
+    assert pg.js("document.querySelectorAll('.zone-grid div').length") == 100
+    assert colour_is(pg.js("__colour(document.querySelector('.zone-pic img'))"), "foscam"), "forkert kamera i billedet"
+    assert pg.js("document.querySelector('.zones-save').disabled"), "intet er ændret endnu"
+    for col, row in ((0, 0), (3, 0), (9, 9)):
+        pg.p.mouse.click(*field(pg, 10, 10, col, row))
+    pg.shot("k14_foscam_zoner")
+    save_zones(pg)
+    st = fake(f"/_test/foscam/{FOSCAM_PORT}", {})
+    assert st["area"] == {**{f"area{i}": "1023" for i in range(10)}, "area0": str(1023 - 1 - 8), "area9": "511"}, st["area"]
+    assert st["sensitivity"] == "2" and st["enabled"], "resten af indstillingerne skal være uændret"
+    pg = page().open("cameras", 2500)                              # read back from the camera in a new page
+    open_zones(pg, "foscam")
+    assert pg.js("[...document.querySelectorAll('.zone-grid div.blind')].map(d => +d.dataset.i)") == [0, 3, 99]
+    assert "3 af 100" in pg.js("document.querySelector('.zones-open').textContent")
+    pg.p.click("#f-motion button:has-text('Ingen blinde zoner')")
+    save_zones(pg)
+    assert set(fake(f"/_test/foscam/{FOSCAM_PORT}", {})["area"].values()) == {"1023"}
+
+
+def test_k15(page):
+    """K15 ONVIF: blinde zoner trækkes op på kamerabilledet og gemmes i kameraets eget gitter (22×18)"""
+    import base64
+    pg = page().open("cameras", 2500)
+    open_zones(pg, "onvif")
+    assert pg.js("document.querySelectorAll('.zone-grid div').length") == 396
+    for col in (0, 1):                                             # drag down the two leftmost columns
+        pg.p.mouse.move(*field(pg, 22, 18, col, 0)); pg.p.mouse.down()
+        pg.p.mouse.move(*field(pg, 22, 18, col, 17), steps=60); pg.p.mouse.up()
+    pg.shot("k15_onvif_zoner")
+    save_zones(pg)
+    st = fake(f"/_test/onvif/{ONVIF_PORT}", {})
+    raw, out, i = base64.b64decode(st["cells"]), b"", 0             # PackBits, read independently of the app
+    while i < len(raw):
+        n = raw[i]
+        out, i = (out + raw[i + 1:i + 2 + n], i + 2 + n) if n < 128 else (out + raw[i + 1:i + 2] * (257 - n), i + 2)
+    bits = "".join(f"{b:08b}" for b in out)[:396]
+    assert bits == ("00" + "1" * 20) * 18, bits
+    assert st["sensitivity"] == "80", "følsomheden skal være uændret"
+
+
+def test_k16(page):
+    """K16 Zoner: alt kan ikke gøres blindt, og et kamera uden zoner viser stadig sin følsomhed"""
+    pg = page().open("cameras", 2500)
+    open_zones(pg, "foscam")
+    for row in range(10):
+        pg.p.mouse.move(*field(pg, 10, 10, 0, row)); pg.p.mouse.down()
+        pg.p.mouse.move(*field(pg, 10, 10, 9, row), steps=30); pg.p.mouse.up()
+    assert pg.js("document.querySelectorAll('.zone-grid div.blind').length") == 100
+    assert pg.js("document.querySelector('.zones-save').disabled")
+    pg.p.click("#f-motion button:has-text('Fortryd')")
+    assert pg.js("document.querySelectorAll('.zone-grid div.blind').length") == 0
+    before = fake(f"/_test/onvif/{ONVIF_PORT}", {})["cells"]
+    fake(f"/_test/onvif/{ONVIF_PORT}", {"cells": None})
+    try:
+        pg = page().open("cameras", 2500)
+        pg.p.click(".camcard[data-id='onvif']")
+        pg.p.wait_for_selector("#f-motion input[type=number]", timeout=15000)
+        assert pg.js("$('#f-motion input').value") == "80"
+        assert pg.js("document.querySelector('#f-motion .zones-open')") is None
+    finally:
+        fake(f"/_test/onvif/{ONVIF_PORT}", {"cells": before})
+
+
+def test_k17(page):
+    """K17 Zoner på telefon: hele billedet er synligt i bredden, og et tryk skifter et felt"""
+    pg = page(width=390, height=800, mobile=True).open("cameras", 2500)
+    open_zones(pg, "onvif")
+    b = pg.p.locator("#f-motion .zone-pic").bounding_box()
+    assert b["x"] >= 0 and b["x"] + b["width"] <= 390, b
+    n = pg.js("document.querySelectorAll('.zone-grid div.blind').length")
+    pg.p.touchscreen.tap(*field(pg, 22, 18, 12, 9))
+    assert pg.js("document.querySelectorAll('.zone-grid div.blind').length") == n + 1

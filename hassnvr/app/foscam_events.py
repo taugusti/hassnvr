@@ -54,9 +54,34 @@ def sensitivity_keys(cfg: dict[str, str]) -> list[str]:
     return [k for k in cfg if re.fullmatch(r"sensitivity\d", k) and cfg.get("valid" + k[-1], "1") == "1"]
 
 
+AREA = 10       # area0–area9 are the rows from the top; in each, bit 0 is the leftmost of 10 columns
+
+
+def zones(cfg: dict[str, str]) -> dict | None:
+    """The detection area as {"cols", "rows", "cells"}: cells is one character per field, row by row from the
+    top left, "1" = watched, "0" = blind. None for models that use rectangles instead of the grid."""
+    if not all(cfg.get(f"area{r}", "").isdigit() for r in range(AREA)):
+        return None
+    return {"cols": AREA, "rows": AREA,
+            "cells": "".join(str(int(cfg[f"area{r}"]) >> c & 1) for r in range(AREA) for c in range(AREA))}
+
+
+def check_cells(cells: str, cols: int, rows: int) -> str:
+    if len(cells) != cols * rows or set(cells) - {"0", "1"}:
+        raise RuntimeError(f"zonerne passer ikke til kameraets {cols}×{rows} felter")
+    if "1" not in cells:
+        raise RuntimeError("mindst ét felt skal være aktivt")
+    return cells
+
+
+def area_fields(cells: str) -> dict[str, str]:
+    check_cells(cells, AREA, AREA)
+    return {f"area{r}": str(sum(1 << c for c in range(AREA) if cells[r * AREA + c] == "1")) for r in range(AREA)}
+
+
 def describe(cfg: dict[str, str]) -> dict:
     keys = sensitivity_keys(cfg)
-    return {"enabled": cfg.get("isEnable") == "1", "sensitivity": cfg.get(keys[0]) if keys else None,
+    return {"zones": zones(cfg), "enabled": cfg.get("isEnable") == "1", "sensitivity": cfg.get(keys[0]) if keys else None,
             "choices": [[k, v] for k, v in LEVELS.items()], "raw": {k: v for k, v in cfg.items() if k != "result"}}
 
 
@@ -143,8 +168,8 @@ class FoscamCamera:
         async with aiohttp.ClientSession() as http:
             return describe((await self._config(http))[1])
 
-    async def set_motion(self, sensitivity: str | None = None) -> dict:
-        """Switch motion detection on in the camera and, if given, set the sensitivity."""
+    async def set_motion(self, sensitivity: str | None = None, cells: str | None = None) -> dict:
+        """Switch motion detection on in the camera and, if given, set the sensitivity and the blind zones."""
         if sensitivity is not None and sensitivity not in LEVELS:
             raise RuntimeError("ukendt følsomhed")
         async with aiohttp.ClientSession() as http:
@@ -152,10 +177,16 @@ class FoscamCamera:
             new = enabled_config(cfg)
             if sensitivity is not None:
                 new.update({k: sensitivity for k in sensitivity_keys(new)})
+            if cells is not None:
+                if not zones(new):
+                    raise RuntimeError("kameraet har ikke et felt-gitter, som zonerne kan gemmes i")
+                new.update(area_fields(cells))
             await self.call(http, f"setMotionDetectConfig{suffix}", **new)
             res = describe(await self.call(http, f"getMotionDetectConfig{suffix}"))
             if not res["enabled"] or (sensitivity is not None and res["sensitivity"] != sensitivity):
                 raise RuntimeError("kameraet gemte ikke indstillingen")
+            if cells is not None and res["zones"]["cells"] != cells:
+                raise RuntimeError("kameraet gemte ikke zonerne")
             return res
 
     def status(self) -> dict:

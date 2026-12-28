@@ -392,6 +392,20 @@ def test_foscam_motion_and_enable():
         res = await one.set_motion()
         assert res["enabled"] and res["sensitivity"] == "1"
         assert (await one.set_motion("2"))["sensitivity"] == "2" and state["cfg"]["linkage"] == "8"
+        # blind zones: rows from the top, bit 0 = leftmost column (Foscam CGI guide)
+        cells = "0110" + "1" * 6 + "1" * 80 + "1" * 9 + "0"
+        res = await one.set_motion(cells=cells)
+        assert res["zones"] == {"cols": 10, "rows": 10, "cells": cells} and res["sensitivity"] == "2"
+        assert state["cfg"]["area0"] == str(1023 - 1 - 8) and state["cfg"]["area9"] == "511" and state["cfg"]["area1"] == "1023"
+        for wrong, text in (("0" * 100, "mindst ét"), ("1" * 99, "passer ikke")):
+            try:
+                await one.set_motion(cells=wrong)
+                raise AssertionError("should fail")
+            except RuntimeError as exc:
+                assert text in str(exc)
+        assert state["cfg"]["area0"] == str(1023 - 1 - 8)
+        await one.set_motion("2", "1" * 100)
+        assert fe.zones({"valid1": "1", "x1": "0"}) is None        # models with rectangles have no grid
         areas = {"isEnable": "1", "valid1": "1", "sensitivity1": "0", "valid2": "0", "sensitivity2": "1"}
         assert fe.sensitivity_keys(areas) == ["sensitivity1"] and fe.describe(areas)["sensitivity"] == "0"
         assert state["cfg"]["isEnable"] == "1" and state["cfg"]["linkage"] == "8"
@@ -467,7 +481,7 @@ def test_onvif_stream_urls():
 def test_onvif_sensitivity():
     from aiohttp import web
     import onvif_media
-    st = {"v": "3", "body": ""}
+    st = {"v": "3", "cells": "0P8A8A==", "rules": True, "keep": False}
 
     async def h(req):
         b = await req.text()
@@ -476,12 +490,23 @@ def test_onvif_sensitivity():
             x = "".join(f"<tt:{n}><tt:XAddr>http://1.2.3.4:{p}/{n}</tt:XAddr></tt:{n}>" for n in ("Analytics", "Media"))
         elif "GetProfiles" in b:
             x = '<trt:Profiles token="0"><tt:VideoAnalyticsConfiguration token="VAC"></tt:VideoAnalyticsConfiguration></trt:Profiles>'
+        elif "GetRules" in b:
+            if not st["rules"]:
+                return web.Response(status=400, text="<s:Text>not supported</s:Text>")
+            x = ('<e xmlns:tt="t"><tan:Rule Name="T" Type="tt:TamperDetector"><tt:Parameters/></tan:Rule>'
+                 '<tan:Rule Name="R" Type="tt:CellMotionDetector"><tt:Parameters><tt:SimpleItem Name="MinCount" Value="5"/>'
+                 f'<tt:SimpleItem Name="ActiveCells" Value="{st["cells"]}"/></tt:Parameters></tan:Rule></e>')
+        elif "ModifyRules" in b:
+            assert 'xmlns:tt="t"' in b and 'Name="MinCount" Value="5"' in b and "Tamper" not in b
+            if not st["keep"]:
+                st["cells"] = onvif_media.CELLS_RE.search(b).group(2)
+            x = "<ok/>"
         elif "ModifyAnalyticsModules" in b:
             assert 'xmlns:tt="t"' in b and "<tan:ConfigurationToken>VAC<" in b and "Layout" in b
             st["v"], x = onvif_media.SENS_RE.search(b).group(2), "<ok/>"
         else:
             x = ('<e xmlns:tt="t"><tan:AnalyticsModule Name="M" Type="tt:CellMotionEngine"><tt:Parameters>'
-                 f'<tt:SimpleItem Name="Sensitivity" Value="{st["v"]}"/><tt:ElementItem Name="Layout"/></tt:Parameters></tan:AnalyticsModule></e>')
+                 f'<tt:SimpleItem Name="Sensitivity" Value="{st["v"]}"/><tt:ElementItem Name="Layout"><tt:CellLayout Columns="22" Rows="18"/></tt:ElementItem></tt:Parameters></tan:AnalyticsModule></e>')
         return web.Response(text=x)
 
     async def go():
@@ -492,8 +517,36 @@ def test_onvif_sensitivity():
         site = web.TCPSite(runner, "127.0.0.1", 0)
         await site.start()
         port = site._server.sockets[0].getsockname()[1]
-        assert (await onvif_media.motion_sensitivity("127.0.0.1", port, "u", "p"))["sensitivity"] == "3"
-        assert (await onvif_media.motion_sensitivity("127.0.0.1", port, "u", "p", "5"))["sensitivity"] == "5"
+        assert (await onvif_media.motion_settings("127.0.0.1", port, "u", "p"))["sensitivity"] == "3"
+        assert (await onvif_media.motion_settings("127.0.0.1", port, "u", "p", "5"))["sensitivity"] == "5"
+        ask = lambda **kw: onvif_media.motion_settings("127.0.0.1", port, "u", "p", **kw)  # noqa: E731
+        assert (await ask())["zones"] == {"cols": 22, "rows": 18, "cells": "1" * 396}
+        left = ("0" * 7 + "1" * 15) * 18
+        res = await ask(cells=left)
+        assert res["zones"]["cells"] == left and res["sensitivity"] == "5" and st["v"] == "5"
+        st["keep"] = True                       # a camera that says yes but keeps its zones
+        for cells, text in (("1" * 396, "gemte ikke"), ("0" * 396, "mindst ét"), ("1" * 100, "passer ikke")):
+            try:
+                await ask(cells=cells)
+                raise AssertionError("should fail")
+            except RuntimeError as exc:
+                assert text in str(exc)
+        st["rules"] = False                     # no zones offered: the sensitivity still works
+        res = await ask(value="7")
+        assert res["zones"] is None and res["zones_error"] and res["sensitivity"] == "7"
         await runner.cleanup()
 
     asyncio.run(go())
+
+
+def test_onvif_active_cells_packing():
+    import base64
+    import random
+    import onvif_media as om
+    assert om.pack_cells("1" * 396) == "0P8A8A==" and om.unpack_cells("0P8A8A==", 22, 18) == "1" * 396
+    assert base64.b64decode(om.pack_cells("0" + "1" * 7)) == b"\x00\x7f"       # first bit = top left field
+    rnd = random.Random(1)
+    for cols, rows in ((22, 18), (22, 15), (10, 10), (64, 48)):
+        for p in (0.02, 0.5, 0.98):
+            c = "".join("1" if rnd.random() < p else "0" for _ in range(cols * rows))
+            assert om.unpack_cells(om.pack_cells(c), cols, rows) == c
