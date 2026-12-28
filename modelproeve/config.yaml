@@ -1,5 +1,5 @@
 name: hassnvr modelprøve
-version: "0.1.0"
+version: "0.1.1"
 slug: modelproeve
 description: Midlertidig prøve - måler en person- og dyremodel på denne maskine. Ændrer intet i hassnvr og kan afinstalleres bagefter.
 url: https://github.com/taugusti/hassnvr

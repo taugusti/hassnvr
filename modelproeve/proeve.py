@@ -34,6 +34,30 @@ def temp():
         return None
 
 
+def rss_mb():
+    return int(open("/proc/self/statm").read().split()[1]) * os.sysconf("SC_PAGE_SIZE") // 2 ** 20
+
+
+def free_mb():
+    return int(re.search(r"MemAvailable:\s+(\d+)", open("/proc/meminfo").read()).group(1)) // 1024
+
+
+def guard():
+    """Never at the expense of Home Assistant: stop at 800 MB, or when the machine has less than 500 MB left."""
+    while True:
+        R["ram_mb"], R["ram_max_mb"], R["ledig_ram_mb"] = rss_mb(), max(rss_mb(), R.get("ram_max_mb", 0)), free_mb()
+        if rss_mb() > 800 or free_mb() < 500:
+            print("stopper selv:", R["ram_mb"], "MB brugt,", R["ledig_ram_mb"], "MB ledig", flush=True)
+            os._exit(3)
+        time.sleep(.5)
+
+
+def small(img, box):
+    """Pictures for the sheet are kept small."""
+    s = 320 / img.shape[1]
+    return cv2.resize(img, (320, round(img.shape[0] * s))), tuple(v * s for v in box)
+
+
 def backgrounds(cam, light, n):
     lo, hi = LIGHT[light]
     files = [f for f in sorted(glob.glob(f"{NVR}/{cam}/{DAY}/*.mp4")) if lo <= os.path.basename(f)[:5] <= hi]
@@ -44,8 +68,9 @@ def backgrounds(cam, light, n):
         cap = cv2.VideoCapture(files[int(k * len(files) / n)])
         ok, img = cap.read()
         cap.release()
-        if ok:
-            out.append(img)
+        if ok:                                               # 1280 wide is plenty: the model looks at 640
+            out.append(cv2.resize(img, (1280, round(img.shape[0] * 1280 / img.shape[1])), interpolation=cv2.INTER_AREA))
+        del img
     return out
 
 
@@ -166,7 +191,7 @@ def main():
                 false.append({"cam": cam, "lys": light, "fund": found})
                 if found and len([1 for s in samples if s[0] == "falsk"]) < 20:
                     d = max((d for d in det.detect(bg, .25) if d.group in ("person", "animal", "small_animal")), key=lambda d: d.score)
-                    samples.append(("falsk", bg, d.box, f"{cam} {light} {d.name} {d.score:.2f}"))
+                    samples.append(("falsk", *small(bg, d.box), f"{cam} {light} {d.name} {d.score:.2f}"))
             if not bgs:
                 continue
             for size in SIZES:
@@ -179,9 +204,10 @@ def main():
                         cut = best(det.detect(c, .2), cb, kind)
                         hits.append({"cam": cam, "lys": light, "type": kind, "figur": name, "str": size, "helt": whole, "udsnit": cut})
                         if rnd.random() < .12:
-                            samples.append(("indsat", img, box, f"{cam} {light} {name} {whole:.2f}/{cut:.2f}"))
+                            samples.append(("indsat", *small(img, box), f"{cam} {light} {name} {whole:.2f}/{cut:.2f}"))
             R["temp_nu"] = temp()
             summarize(hits, false)
+            del bgs
     for k in ("indsat", "falsk"):
         it = [s[1:] for s in samples if s[0] == k][:40]
         if it:
@@ -239,5 +265,10 @@ def guarded():
     print(json.dumps({k: v for k, v in R.items() if k in ("status", "hastighed", "falske", "fejl")}, ensure_ascii=False))
 
 
+try:
+    open("/proc/self/oom_score_adj", "w").write("1000")      # if memory runs out anyway: this one goes first
+except OSError:
+    pass
+threading.Thread(target=guard, daemon=True).start()
 threading.Thread(target=guarded, daemon=True).start()
 ThreadingHTTPServer(("0.0.0.0", 8098), H).serve_forever()
