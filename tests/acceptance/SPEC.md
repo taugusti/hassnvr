@@ -97,14 +97,15 @@ For all browser tests: **no JavaScript errors** on the page (the test fails othe
   cameras).
 - **D13** [auto] A notification link (`/app/<slug>#play=<camera>@<time>` on Home Assistant's page around the NVR)
   opens the NVR zoomed in on that event, with the event's 👍/👎; the link is removed from the address afterwards.
-- **D14** [auto] 👍/👎 are shown in every enlarged view at an event of the camera – also live during an ongoing event –
-  in Enkel and Avanceret, on a pc and on a phone upright and sideways, and inside the screen.
+- **D14** [auto] In Avanceret, 👍/👎 are shown in every enlarged view at an event of the camera – also live during an
+  ongoing event – on a pc and on a phone upright and sideways, and inside the screen. In Enkel they are never shown.
 
 ### E. Events page
 - **E1** [auto] Events are shown as cards with camera, type, time and picture.
 - **E2** [auto] The filters camera, type, verdict and time span work.
 - **E3** [auto] Clicking an event opens the camera enlarged at the event, and "← Tilbage" returns to the Events page.
-- **E4** [auto] 👍/👎 on each event card save the verdict (a second tap removes it) without opening the event.
+- **E4** [auto] 👍/👎 on each event card save the verdict (a second tap removes it) without opening the event. Not in
+  Enkel.
 - **E5** [auto] Back from an enlarged event, the list is where it was (same scroll position, the card in view) – on a
   phone and a pc.
 
@@ -268,3 +269,4 @@ connected, new recordings in the last 5 min, a clip can be fetched, no errors in
 - 2026-12-29: the spec, smoke test and test descriptions are in English; rule that Claude iterates until all pass.
 - 2026-12-29: D13 and L17 (notification links open the NVR zoomed in on the event; the notification picture).
 - 2026-12-29: I3/I8 changed (no forced landscape), D14, E4, E5 (0.22.1).
+- 2026-12-29: D14/E4: no 👍/👎 in Enkel (0.22.2).

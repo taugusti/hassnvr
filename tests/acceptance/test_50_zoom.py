@@ -146,7 +146,7 @@ def test_d13(page, world):
 
 
 def test_d14(page, world):
-    """D14 👍/👎 are shown in every enlarged view at an event: live during an ongoing event, Enkel and Avanceret, portrait and landscape"""
+    """D14 👍/👎 are shown in every enlarged view at an event in Avanceret (live during an ongoing event, pc, portrait, landscape) – and never in Enkel"""
     import time
     from conftest import fake
     from test_80_simple_mobile import set_mode
@@ -159,6 +159,9 @@ def test_d14(page, world):
                 pg = page(user=user, **size).open(wait=1500)
                 pg.js("Video.openCam('have', null)"); pg.wait(3000)
                 assert pg.js("Video.live"), "not live"
+                if mode == "simple":
+                    assert not pg.p.is_visible("#v-verdict"), (size, "👍/👎 shown in Enkel")
+                    continue
                 assert pg.p.is_visible("#v-verdict"), (mode, size, "no 👍/👎 during the ongoing event")
                 box = pg.p.query_selector("#v-verdict").bounding_box()
                 vw = pg.js("[innerWidth, innerHeight]")

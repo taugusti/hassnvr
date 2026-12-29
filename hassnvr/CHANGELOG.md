@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.22.2
+- Enkel: no 👍/👎 – neither in the enlarged view nor on the event cards.
+- Acceptance test D14/E4 check that Enkel has none.
+
 ## 0.22.1
 - Phones: the enlarged camera is no longer forced into landscape (no page turning, no orientation lock). It is shown upright, and turning the phone switches to the landscape layout.
 - 👍/👎 are shown in every enlarged view at an event: also live while an event is going on (new events show up within ~10 s), in Enkel and Avanceret, upright and sideways.

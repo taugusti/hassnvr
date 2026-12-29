@@ -45,7 +45,7 @@ def test_e3(page, world):
 
 
 def test_e4(page, world):
-    """E4 👍/👎 on an event card saves the verdict on the event (and a second tap removes it)"""
+    """E4 👍/👎 on an event card saves the verdict on the event (a second tap removes it); none in Enkel"""
     import time
     from conftest import api
     ev = world.get("ev_have")
@@ -60,6 +60,12 @@ def test_e4(page, world):
         "the tap opened the event"
     pg.p.click(btn + ":has-text('👎')"); pg.wait(800)
     assert not get()["verdict"]
+    # Enkel (Rikke): no 👍/👎 on the cards
+    from test_80_simple_mobile import set_mode
+    set_mode("rikke", "simple")
+    pg2 = page(user="rikke").open("events", 2500)
+    assert pg2.js("document.querySelectorAll('#ev-grid .evcard').length") > 0
+    assert pg2.js("document.querySelectorAll('#ev-grid .vbtn').length") == 0, "👍/👎 on the cards in Enkel"
 
 
 def test_e5(page, world):

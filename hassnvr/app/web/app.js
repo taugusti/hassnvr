@@ -966,6 +966,7 @@ const Video = {
   verdictUpdate() {
     const box = $("#v-verdict");
     if (!box) return;
+    if (SIMPLE) { box.classList.add("hidden"); box.dataset.ev = ""; return; }   // Enkel: no 👍/👎 (Thomas 29/12)
     const t = this.cur();
     // every enlarged view at an event of this camera: playback and live (an event still going on), all modes
     const end = (e) => (e.end || Math.max(e.start, now())) + 10;
@@ -1189,9 +1190,9 @@ const Events = {
         el("div", { class: "meta" }, el("strong", {}, camName(ev.camera)),
           el("span", { class: "badge", style: `background:${labelColor(ev.label)}` }, ev.label)),
         el("div", { class: "meta muted" }, el("span", {}, fmtTime(ev.start)),
-          el("span", {}, (ev.verdict === "ok" ? "👍 " : ev.verdict === "fail" ? "👎 " : "") + (ev.end ? fmtDur(ev.end - ev.start) : "igangværende"))),
+          el("span", {}, (SIMPLE ? "" : ev.verdict === "ok" ? "👍 " : ev.verdict === "fail" ? "👎 " : "") + (ev.end ? fmtDur(ev.end - ev.start) : "igangværende"))),
         ev.ai ? el("div", { class: "meta ai-" + (aiHit(ev) ? "hit" : "no"), title: (ev.ai_info || {}).error || "" }, aiText(ev)) : "",
-        this.verdictButtons(ev));
+        SIMPLE ? "" : this.verdictButtons(ev));
       grid.append(card);
     }
     this.restoreScroll();
