@@ -95,6 +95,8 @@ For all browser tests: **no JavaScript errors** on the page (the test fails othe
 - **D11** [manual] Full screen (⛶ / F), and that buttons/timeline become visible when there is room.
 - **D12** [manual] H.265 cameras in a browser without (or with slow) H.265 switch to H.264 by themselves (needs real
   cameras).
+- **D13** [auto] A notification link (`/app/<slug>#play=<camera>@<time>` on Home Assistant's page around the NVR)
+  opens the NVR zoomed in on that event, with the event's 👍/👎; the link is removed from the address afterwards.
 
 ### E. Events page
 - **E1** [auto] Events are shown as cards with camera, type, time and picture.
@@ -258,3 +260,4 @@ connected, new recordings in the last 5 min, a clip can be fetched, no errors in
   file change (also in 0.18.2). The file change is tested in D4.
 - 2026-12-29: N7 (clocks that drift again), O1–O12 and L16 (the person and animal model, 0.22.0).
 - 2026-12-29: the spec, smoke test and test descriptions are in English; rule that Claude iterates until all pass.
+- 2026-12-29: D13 and L17 (notification links open the NVR zoomed in on the event; the notification picture).

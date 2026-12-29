@@ -123,6 +123,28 @@ def test_d8(page):
     assert abs(pg.js("Video.cur()") - t) < 8
 
 
+def test_d13(page, world):
+    """D13 A notification link (/app/<slug>#play=<camera>@<time> on the Home Assistant page) opens the NVR zoomed in on that event"""
+    ev = world.get("ev_have")
+    assert ev, "needs G1"
+    pg = page()
+    # Home Assistant's own page around the NVR: the link's #play=… is on that page, the NVR runs in an iframe in it
+    outer = BASE + "__ha/app/a1b2_hassnvr"
+    pg.p.route(BASE + "__ha/**", lambda r: r.fulfill(status=200, content_type="text/html", body=(
+        '<!doctype html><body style="margin:0"><iframe id="nvr" src="/" '
+        'style="border:0;width:100vw;height:100vh"></iframe>')))
+    pg.p.goto(outer + f"#play=have@{int(ev['start'])}")
+    pg.wait(6000)
+    f = pg.p.frame_locator("#nvr")
+    nvr = pg.p.frames[1]
+    assert nvr.evaluate("[Video.mode, Video.cam]") == ["single", "have"], "the link did not zoom in on the camera"
+    assert abs(nvr.evaluate("Video.cur()") - ev["start"]) < 12, "not at the event"
+    nvr.evaluate("Video.setPlaying(false); Video.vids.forEach(v => v.pause()); Video.seek(%f); Video.verdictUpdate()" % (ev["start"] + 1))
+    pg.wait(800)
+    assert f.locator("#v-verdict").is_visible(), "the event's 👍/👎 are not shown"
+    assert "play=" not in pg.p.evaluate("location.hash"), "the link stays on the page (a reload would jump back)"
+
+
 def test_d9(page, world):
     """D9 👍/👎 at an event is stored on the event and can be removed again"""
     ev = world.get("ev_have")
