@@ -1,228 +1,242 @@
-# hassnvr – accepttest (specifikation)
+# hassnvr – acceptance test (specification)
 
-Denne fil beskriver, hvad der testes før og efter hver release af hassnvr. Den er skrevet til at kunne læses og udvides
-af Thomas. Hvert punkt har et ID (fx **D3**), som går igen i testkoden og i testrapporten.
+This file describes what is tested before and after every release of hassnvr. It is written so Thomas can read,
+review and extend it. Every item has an ID (e.g. **D3**) that also appears in the test code and in the test report.
 
-**Regler**
-- Testen køres før hver release (del 1, lokalt) og efter hver installation i Home Assistant (del 2, røgtest på det
-  rigtige system). En release må ikke installeres, hvis del 1 har fejl.
-- Når der tilføjes eller ændres funktionalitet, skal der tilføjes eller rettes punkter her **og** i testkoden i samme
-  release. Nye punkter får næste ledige nummer i deres afsnit.
-- Status pr. punkt: **[auto]** = testes automatisk, **[manuel]** = tjekkes af en person (kan ikke automatiseres
-  med rimelighed), **[planlagt]** = beskrevet, men ikke implementeret endnu.
+**Rules**
+- The test runs before every release (part 1, locally) and after every installation in Home Assistant (part 2, smoke
+  test on the real system). A release must not be installed if part 1 has failures.
+- Claude iterates by itself: a failing test or smoke test is fixed and run again until everything passes, before the
+  release is reported as done. A test is never weakened to make it pass.
+- When functionality is added or changed, items are added or changed here **and** in the test code in the same
+  release. New items get the next free number in their section.
+- Status per item: **[auto]** = tested automatically, **[manual]** = checked by a person (cannot reasonably be
+  automated), **[planned]** = described but not implemented yet.
 
-## Sådan køres testen
+## How to run it
 
 ```
-tests/acceptance/run.sh            # del 1: hele den lokale accepttest (ca. 8 min)
-tests/acceptance/run.sh -k D       # kun afsnit D
+tests/acceptance/run.sh            # part 1: the whole local acceptance test (about 10 min)
+tests/acceptance/run.sh -k D       # section D only
 ```
 
-Resultatet står i `tests/acceptance/out/report.md` (ét ✅/❌ pr. ID) med skærmbilleder og logs i samme mappe.
-Del 2 (røgtest) køres af Claude efter installation med `tests/acceptance/smoke_prod.md` som tjekliste.
+The result is in `tests/acceptance/out/report.md` (one ✅/❌ per ID), with screenshots and logs in the same folder.
+Part 2 (smoke test) is run by Claude after installation, with `tests/acceptance/smoke_prod.md` as the checklist.
 
-## Testmiljø (del 1)
+## Test environment (part 1)
 
-Testen starter en komplet hassnvr på testmaskinen, uden rigtige kameraer og uden rigtig Home Assistant:
+The test starts a complete hassnvr on the test machine, without real cameras and without a real Home Assistant:
 
-| Del | Erstattet af |
+| Part | Replaced by |
 |---|---|
-| Kameraer | Testvideoer (`harness/samples.py`): hver kamera har sin egen baggrundsfarve og en hvid "person", der bevæger sig hen over billedet. 10 fps, nøglebillede hvert 2. s, H.264. |
-| go2rtc | `harness/bin/go2rtc` – de dele af go2rtc's API, hassnvr bruger (live-video, stillbillede, stream-ændringer). |
-| ffmpeg/ffprobe | `harness/bin/ffmpeg`, `ffprobe` – kalder det rigtige ffmpeg, men læser testvideoen i stedet for kameraet. |
-| Home Assistant | `harness/fakes.py` – websocket med entiteter, service-kald (AI Task, to-do, notifikationer) og tilstande. |
-| Kameraets egen AI (ONVIF) | `harness/fakes.py` – et ONVIF-kamera, hvor testen tænder/slukker "person/bil"-AI. |
-| Browser | Chrome uden skærm (Playwright), pc-størrelse 1400×900 og telefon 390×800 / 800×360. |
+| Cameras | Test videos (`harness/samples.py`): each camera has its own background colour and a white "person" moving across the picture. 10 fps, key frame every 2 s, H.264. |
+| go2rtc | `harness/bin/go2rtc` – the parts of go2rtc's API that hassnvr uses (live video, still picture, stream changes). |
+| ffmpeg/ffprobe | `harness/bin/ffmpeg`, `ffprobe` – call the real ffmpeg, but read the test video instead of the camera. |
+| Home Assistant | `harness/fakes.py` – websocket with entities, service calls (AI Task, to-do, notifications) and states. |
+| The camera's own AI (ONVIF), Foscam | `harness/fakes.py` – ONVIF cameras where the test switches "person/car" AI on and off; Foscam cameras (CGI). |
+| Browser | Headless Chrome (Playwright), pc size 1400×900 and phone 390×800 / 800×360. |
 
-Testkameraer:
+Test cameras:
 
-| ID | Navn | Type | Farve | Optager | Hændelseskilder |
+| ID | Name | Type | Colour | Records | Event sources |
 |---|---|---|---|---|---|
-| indkorsel | Indkørsel | Milesight | blå | ved hændelser | `binary_sensor.test_pir` (bevægelse), kameraets AI (ONVIF), nummerplader |
-| have | Have | Hikvision | grøn | hele tiden | `binary_sensor.test_have` (person) |
-| dor | Dør | Reolink | rød | hele tiden | – |
-| offline | Offline | Milesight | – | hele tiden | – (kameraet svarer ikke) |
+| indkorsel | Indkørsel | Milesight | blue | on events | `binary_sensor.test_pir` (motion), the camera's AI (ONVIF), number plates |
+| have | Have | Hikvision | green | all the time | `binary_sensor.test_have` (person) |
+| dor | Dør | Reolink | red | all the time | – |
+| offline | Offline | Milesight | – | all the time | – (the camera does not answer) |
 
-Farverne bruges til at kontrollere, at et billede kommer fra det rigtige kamera (en tidligere fejl byttede rundt på
-kameraer). Den bevægelige "person" bruges til at kontrollere, at video faktisk bevæger sig (ikke stillbilleder).
+The colours are used to check that a picture comes from the right camera (an earlier bug mixed cameras up). The moving
+"person" is used to check that video really moves (not still pictures).
 
-Ved alle browser-tests gælder desuden: **ingen JavaScript-fejl** på siden (testen fejler ellers).
-
----
-
-## Del 1 – lokal accepttest
-
-### A. Opstart og grundfunktioner
-- **A1** [auto] hassnvr svarer, viser versionsnummer og har de 4 testkameraer.
-- **A2** [auto] De 3 virkende kameraer melder "optager", Offline melder fejl med en dansk forklaring.
-- **A3** [auto] Kameratjekket finder codec og opløsning for de virkende kameraer (h264 640×360).
-- **A4** [auto] Kameraer der optager "hele tiden" får nye optagelser (segmenter) løbende; filerne kan hentes.
-- **A5** [auto] Billedrate og nøglebilleder måles (10 fps, nøglebillede hvert 2 s).
-
-### B. Videovæg (live)
-- **B1** [auto] Væggen viser ét felt pr. aktivt kamera med kameraets navn.
-- **B2** [auto] Live-billeder kommer frem på alle virkende kameraer, og hvert felt viser **det rigtige kamera** (farve).
-- **B3** [auto] Live-billedet opdateres jævnt: mindst 4 billeder/s pr. kamera på pc.
-- **B4** [auto] Offline-kameraet viser en besked i stedet for et billede.
-- **B5** [auto] Avanceret: ét klik vælger et kamera (markeres), et nyt klik fravælger det.
-- **B6** [auto] Dobbeltklik og ⤢ åbner kameraet forstørret.
-
-### C. Tidslinje (væg og forstørret)
-- **C1** [auto] Tidslinjen viser ±12 timer omkring markøren, når siden åbnes.
-- **C2** [auto] Zoom med musehjulet ændrer tidsrummet; tidspunkterne er runde (fx hele timer, kvarter).
-- **C3** [auto] Træk i tidslinjen flytter tiden bagud (afspilning af optagelser), og "● Live" går tilbage til live.
-- **C4** [auto] Optagede perioder og hændelser hentes og tegnes for det viste tidsrum.
-- **C5** [auto] −10s / +10s flytter tiden 10 sekunder.
-- **C6** [auto] ⏮ / ⏭ hopper til forrige/næste hændelse.
-- **C7** [auto] Når væggen viser en optagelse, viser hvert felt et billede fra det rigtige kamera på det tidspunkt.
-- **C8** [auto] Minutter uden hændelse på et kamera der optager "ved hændelser" vises ikke som optaget.
-
-### D. Forstørret kamera ("zoom")
-- **D1** [auto] Live: rigtig video, der bevæger sig (billeder tælles), mærket viser "● LIVE", knappen viser ⏸.
-- **D2** [auto] Pause fryser live-billedet ("LIVE (pause)"), ▶ går tilbage til live.
-- **D3** [auto] Afspilning af en optagelse: video starter inden for 8 s, bevæger sig (mindst 5 billeder/s), viser det
-  rigtige kamera, og uret følger videoen (ikke længere end ±3 s fra det forventede).
-- **D4** [auto] Afspilning fortsætter over grænsen mellem to optagelser (segmenter).
-- **D5** [auto] Hastighed 2× afspiller ca. dobbelt så hurtigt.
-- **D6** [auto] "← Tilbage" (og Esc) går tilbage til væggen.
-- **D7** [auto] ⬇ henter det aktuelle klip (svarer med en videofil).
-- **D8** [auto] Dyb link `#play=<kamera>@<tid>` åbner kameraets optagelse ved tidspunktet.
-- **D9** [auto] 👍/👎 på videoen ved en hændelse gemmer markeringen på hændelsen (og kan fjernes igen).
-- **D10** [auto] Mangler en optagelsesfil (slettet), springer afspilningen videre i stedet for at gå i stå.
-- **D11** [manuel] Fuld skærm (⛶ / F) og at knapper/tidslinje bliver synlige, når der er plads.
-- **D12** [manuel] H.265-kameraer på en browser uden/langsom H.265 skifter selv til H.264 (kræver rigtige kameraer).
-
-### E. Hændelser-siden
-- **E1** [auto] Hændelser vises som kort med kamera, type, tid og billede.
-- **E2** [auto] Filtrene kamera, type, markering og tidsrum virker.
-- **E3** [auto] Klik på en hændelse åbner kameraet forstørret ved hændelsen, og "← Tilbage" går tilbage til Hændelser.
-
-### F. Indstillinger
-- **F1** [auto] Versionsnummer øverst, "Visning for mig" (Enkel/Avanceret), lager med bjælke.
-- **F2** [auto] Kamerakort med billede, navn, IP, type, codec/opløsning og optagestatus; Offline med fejl i rødt.
-- **F3** [auto] Tilføj kamera: "Vis billede" viser et billede; "Gem" gemmer og kameraet kommer på væggen.
-- **F4** [auto] Ret kamera (navn) – ændringen slår igennem uden at de andre kameraer stopper med at optage.
-- **F5** [auto] To kameraer med samme IP afvises med en forståelig besked.
-- **F6** [auto] Slet kamera fjerner det fra væggen og listen.
-- **F7** [auto] Kodeord sendes aldrig tilbage til browseren.
-- **F8** [auto] Mister NVR'en forbindelsen til Home Assistants hændelser, vises en rød advarsel øverst.
-
-### G. Hændelseskilder
-- **G1** [auto] En Home Assistant-sensor (`binary_sensor.test_have` → on) giver en hændelse med den rigtige type
-  ("person") og et billede fra det rigtige kamera; hændelsen afsluttes når sensoren går off.
-- **G2** [auto] Kameraets egen AI (ONVIF) giver en "kamera-AI"-hændelse, som afsluttes når AI'en slutter.
-- **G3** [auto] Kamera der optager "ved hændelser": optagelsen omkring hændelsen bevares og kan afspilles.
-- **G4** [auto] Nummerplader: ved en hændelse på Indkørsel sendes 3 billeder til AI Task; en fremmed plade lægges i
-  to-do-listen, en af husstandens egne plader gør ikke.
-- **G5** [auto] Højst ét nummerpladetjek pr. kamera pr. 20 s.
-- **G6** [auto] Når et kamera holder op med at virke, sendes en Home Assistant-notifikation "x af y kameraer virker".
-
-### H. Enkel visning (Rikke)
-- **H1** [auto] Visningen følger Home Assistant-brugeren (Enkel for én bruger, Avanceret for en anden).
-- **H2** [auto] Enkel: væggen viser kun live, ingen tidslinje eller knapper.
-- **H3** [auto] Enkel: ét klik åbner kameraet forstørret i live; knapper og tidslinje er synlige; ⏮/⏭ findes.
-- **H4** [auto] Enkel: "← Tilbage" går altid tilbage til live-væggen.
-
-### I. Telefon
-- **I1** [auto] Portræt 390×800: væggen har ingen vandret rulning, felterne er synlige.
-- **I2** [auto] Portræt, forstørret, Enkel: hele billedet vises, knaprækken passer på én linje, siden drejes ikke.
-- **I3** [auto] Portræt, forstørret, Avanceret: siden drejes til liggende visning (når appen ikke selv kan dreje).
-- **I4** [auto] Liggende 800×360: knapper og tidslinje er inden for skærmen.
-- **I5** [manuel] Home Assistant-appen på Android og iPhone: live, forstørret og afspilning virker.
-
-**Zoom skal fylde mest muligt.** I forstørret visning skal videobilledet (målt inden for elementet, med kameraets
-eget format) være mindst 90 % af det største billede skærmen tillader, når knapper og tidslinje stadig skal være
-synlige (skærmen minus den stribe de fylder).
-- **I6** [auto] Pc 1400×900, Enkel og Avanceret.
-- **I7** [auto] Telefon portræt 390×800, Enkel (siden drejes ikke; billedet fylder bredden).
-- **I8** [auto] Telefon portræt 390×800, Avanceret (siden drejes; billedet bruger hele skærmens højde).
-- **I9** [auto] Telefon liggende 800×360, Enkel og Avanceret, både live og afspilning.
-
-### J. Generelt
-- **J1** [auto] Ingen JavaScript-fejl på nogen side (gælder alle browser-tests).
-- **J2** [auto] Siden reagerer: skift mellem Video, Hændelser og Indstillinger tager under 2 s.
-- **J3** [auto] hassnvr's log har ingen Python-fejl (Traceback) efter testkørslen.
-
-### M. Lokal adgang (kun Kameraer skifter til det lokale net)
-Hjemme via Nabu Casa åbner Kameraer-siden sig selv alene på NVR'ens egen port på det lokale net
-(`http://<HA's adresse>:8098`). Resten af Home Assistant, andre faner og HA-appen bliver på deres adresse. Porten kræver
-en login-cookie, som kun kan fås med en engangsbillet fra Kameraer-siden i Home Assistant.
-- **M1** [auto] Den lokale port svarer 401 uden login (side, API, optagelser, live); billetten kan kun hentes via
-  Home Assistant og kun af en HA-bruger.
-- **M2** [auto] Billetten virker én gang og giver en cookie; en forfalsket billet afvises, og en billet kan ikke bruges
-  som cookie.
-- **M3** [auto] Cookien er HttpOnly/SameSite; den lokale side kender HA-brugeren (Enkel/Avanceret følger med) og den
-  Nabu Casa-adresse, man kom fra.
-- **M4** [auto] Hjemme via Nabu Casa: besked med "Bliv her", og efter 3 s går kun Kameraer-siden til den lokale port
-  (videovæggen virker der). Ude: intet skift.
-- **M5** [auto] På den lokale side: knap "Home Assistant" tilbage, og når det lokale net forsvinder (man går
-  hjemmefra), går siden selv tilbage til Nabu Casa-adressen inden for ca. 10 s.
-- **M6** [auto] Home Assistant-appen skifter ikke (den har sit eget skift mellem lokal og ekstern adresse).
-- **M7** [manuel] På en rigtig telefon/pc: hjemme via Nabu Casa → lokal side; gå ud af wifi → tilbage til Nabu Casa.
-
-### K. Vemmingbund (Foscam- og ONVIF-kameraer, fra 0.17.0)
-Testmiljøet har to ekstra kameraer, som testen selv tilføjer via Indstillinger: et Foscam-kamera (orange,
-127.0.0.6, bevægelse via kameraets CGI) og et ONVIF-kamera (turkis, 127.0.0.7, som oplyser tre strømme: 1920×1080,
-640×360 og en 320×180 der ikke giver video).
-- **K1** [auto] Foscam-kamera kan tilføjes som type Foscam, optager og vises på væggen (rigtig farve).
-- **K2** [auto] Er bevægelsesdetektering slået fra i Foscam-kameraet, står det på kamerakortet og i kameraets
-  formular; knappen "Slå bevægelse til" slår den til i kameraet (og udfylder en tom tidsplan), hvorefter status er
-  "forbundet".
-- **K3** [auto] Bevægelse i Foscam-kameraet giver en "bevægelse"-hændelse, som afsluttes når bevægelsen stopper.
-- **K4** [auto] Forkert kodeord på Foscam giver fejlen "forkert brugernavn eller kodeord"; kodeordet står aldrig i
-  svar til browseren eller i loggen.
-- **K5** [auto] ONVIF-kamera: adresserne hentes fra kameraet, men med den IP-adresse vi kender; den største strøm
-  bliver hovedstrøm.
-- **K6** [auto] ONVIF: en delstrøm der ikke giver video springes over; den mindste der virker bruges på væggen.
-- **K7** [auto] Et kamera der er slået fra, testes også ved Gem (fejlen vises), og der står at det ikke optager.
-- **K9** [auto] Foscam: følsomheden vises med kameraets egne trin (Lavest … Høj) og kan gemmes i kameraet.
-- **K10** [auto] ONVIF: følsomheden (0–100) læses fra kameraet og kan gemmes i kameraet.
-
-**Vemmingbund har ingen NUC og dermed ingen AI-detektor.** Hændelser kommer kun fra kameraerne selv (Foscam-bevægelse,
-ONVIF-kameraets bevægelsesalarm via en HA-sensor). Det dækkes af K3, K11 og K12:
-- **K11** [auto] Uden AI-detektor: et Foscam-kamera, der optager ved hændelser, viser og gemmer kun optagelsen omkring
-  kameraets egen bevægelse.
-- **K12** [auto] Forsvinder AI-detektoren (dens sensor bliver "unavailable", fx når NUC'en er slukket), laves der
-  ingen hændelse, optagelsen fortsætter, og hændelser kommer igen, når sensoren er tilbage.
-- **K13** [auto] Kameraer, der har kodeordet inde i RTSP-adressen (fx `/user=…_password=…_channel=…`, som Vemmingbunds
-  terrassekamera): kodeordet sendes aldrig til browseren og står ikke i loggen, og den rigtige adresse bevares, når
-  kameraet gemmes fra formularen.
-- **K14** [auto] Foscam: blinde zoner klikkes af i kameraets gitter (10×10) oven på billedet fra det rigtige kamera,
-  gemmes i kameraet uden at ændre andre indstillinger, vises igen bagefter og kan fjernes.
-- **K15** [auto] ONVIF: blinde zoner kan trækkes op og gemmes i kameraets eget gitter (22×18); følsomheden er uændret.
-- **K16** [auto] Alle felter kan ikke gøres blinde, "Fortryd" virker, og et kamera uden zoner viser stadig følsomheden.
-- **K17** [auto] Telefon: zone-billedet passer i skærmens bredde, og et tryk skifter et felt.
-- **K18** [manuel] På et rigtigt kamera: gå gennem en blind zone (ingen hændelse) og uden for den (hændelse).
-- **K8** [manuel] `cache_in_ram` slået til (Vemmingbund, SD-kort): optagelser kommer stadig på lageret, og
-  hukommelsen fyldes ikke op (tjekkes i røgtesten på Vemmingbund).
-
-### N. Kameraernes ur (tiden i billedet)
-- **N1** [auto] Et Foscam-kamera uden internet, hvis ur er flere år bagud, får selv den rigtige tid; dato- og tidsformat
-  bevares.
-- **N2** [auto] ONVIF-kamera: et ur der går over 5 s forkert rettes, et ur der passer røres ikke.
-- **N3** [auto] Kamerakortet viser hvornår uret er sat, og hvor meget det gik forkert.
-- **N4** [auto] Beholder kameraet ikke tiden, vises det på kortet, og optagelsen fortsætter.
-- **N6** [auto] Reolink ignorerer tiden over ONVIF; uret sættes via kameraets eget API, og tidszone, sommertid og
-  datoformat bevares.
-- **N5** [manuel] Tiden i selve billedet er rigtig på hver kameratype (røgtest L15), også efter skift til sommertid.
+For all browser tests: **no JavaScript errors** on the page (the test fails otherwise).
 
 ---
 
-## AI-detektoren (NUC)
-AI-detektoren har sin egen accepttest i repoet `taugusti/hassnvr-AIdetektor` (`tests/acceptance/SPEC.md`, punkterne
-NA–ND og røgtest L-N1–L-N10). Her i hassnvr testes kun det, hassnvr ser af den: almindelige HA-sensorer (G1, K12).
+## Part 1 – local acceptance test
 
-## Del 2 – røgtest på det rigtige system (efter installation)
+### A. Start-up and basics
+- **A1** [auto] hassnvr answers, shows its version and has the 4 test cameras.
+- **A2** [auto] The 3 working cameras report "recording"; Offline reports an error with a Danish explanation.
+- **A3** [auto] The camera check finds codec and resolution for the working cameras (h264 640×360).
+- **A4** [auto] Cameras recording "all the time" get new recordings (segments) continuously; the files can be fetched.
+- **A5** [auto] Frame rate and key frames are measured (10 fps, key frame every 2 s).
 
-Se `smoke_prod.md`. Køres på begge Home Assistant-systemer, hvor hassnvr er installeret (Omøvænget og
-Vemmingbund). Kort: version passer, alle kameraer (undtagen kendte offline) optager, hændelseslytter og
-kamera-AI er forbundet, nye optagelser de sidste 5 min, et klip kan hentes, ingen fejl i loggen siden start.
+### B. Video wall (live)
+- **B1** [auto] The wall shows one tile per active camera with the camera's name.
+- **B2** [auto] Live pictures appear on all working cameras, and each tile shows **the right camera** (colour).
+- **B3** [auto] The live picture updates smoothly: at least 4 pictures/s per camera on a pc.
+- **B4** [auto] The offline camera shows a message instead of a picture.
+- **B5** [auto] Advanced: one click selects a camera (highlighted), another click deselects it.
+- **B6** [auto] Double-click and ⤢ open the camera enlarged.
 
-## Ændringslog for testen
-- 2026-12-28: første version (A–K).
-- 2026-12-28: M1–M7 (kun Kameraer skifter til lokal adresse).
-- 2026-12-28: K11–K13 (Vemmingbund uden AI-detektor, kodeord i RTSP-adressen).
-- 2026-12-28: I6–I9 (zoom fylder skærmen på pc og telefon, portræt og liggende). K dækker Vemmingbund-ændringerne i 0.17.0–0.18.0.
-- 2026-12-28: N1–N5 og L15 (kameraernes ur, 0.21.0). N6 (Reolink, 0.21.1).
-- 2026-12-28: K14–K18 og L14 (blinde zoner, 0.19.0). D3 måler nu inde i én optagelse; den fejlede tilfældigt ved filskift
-  (også i 0.18.2). Filskiftet testes i D4.
+### C. Timeline (wall and enlarged)
+- **C1** [auto] The timeline shows ±12 hours around the marker when the page opens.
+- **C2** [auto] Zooming with the mouse wheel changes the time span; the labels are round times (e.g. whole hours,
+  quarters).
+- **C3** [auto] Dragging the timeline moves time back (playback of recordings), and "● Live" returns to live.
+- **C4** [auto] Recorded periods and events are fetched and drawn for the time span shown.
+- **C5** [auto] −10s / +10s move the time by 10 seconds.
+- **C6** [auto] ⏮ / ⏭ jump to the previous/next event.
+- **C7** [auto] When the wall shows a recording, each tile shows a picture from the right camera at that time.
+- **C8** [auto] Minutes without an event on a camera recording "on events" are not shown as recorded.
+
+### D. Enlarged camera ("zoom")
+- **D1** [auto] Live: real video that moves (frames are counted), the badge shows "● LIVE", the button shows ⏸.
+- **D2** [auto] Pause freezes the live picture ("LIVE (pause)"), ▶ returns to live.
+- **D3** [auto] Playback of a recording: video starts within 8 s, moves (at least 5 frames/s, measured inside one
+  recording), shows the right camera, and the clock follows the video (no more than ±3 s from the expected time).
+- **D4** [auto] Playback continues across the boundary between two recordings (segments).
+- **D5** [auto] Speed 2× plays about twice as fast.
+- **D6** [auto] "← Tilbage" (and Esc) returns to the wall.
+- **D7** [auto] ⬇ downloads the current clip (answers with a video file).
+- **D8** [auto] Deep link `#play=<camera>@<time>` opens the camera's recording at that time.
+- **D9** [auto] 👍/👎 on the video at an event stores the verdict on the event (and it can be removed again).
+- **D10** [auto] If a recording file is missing (deleted), playback skips ahead instead of getting stuck.
+- **D11** [manual] Full screen (⛶ / F), and that buttons/timeline become visible when there is room.
+- **D12** [manual] H.265 cameras in a browser without (or with slow) H.265 switch to H.264 by themselves (needs real
+  cameras).
+
+### E. Events page
+- **E1** [auto] Events are shown as cards with camera, type, time and picture.
+- **E2** [auto] The filters camera, type, verdict and time span work.
+- **E3** [auto] Clicking an event opens the camera enlarged at the event, and "← Tilbage" returns to the Events page.
+
+### F. Settings
+- **F1** [auto] Version at the top, "Visning for mig" (Enkel/Avanceret), storage with a bar.
+- **F2** [auto] Camera cards with picture, name, IP, type, codec/resolution and recording status; Offline with its
+  error in red.
+- **F3** [auto] Add a camera: "Vis billede" shows a picture; "Gem" saves and the camera appears on the wall.
+- **F4** [auto] Edit a camera (name) – the change takes effect without the other cameras stopping recording.
+- **F5** [auto] Two cameras with the same IP are refused with an understandable message.
+- **F6** [auto] Deleting a camera removes it from the wall and the list.
+- **F7** [auto] Passwords are never sent back to the browser.
+- **F8** [auto] If the NVR loses its connection to Home Assistant's events, a red warning is shown at the top.
+
+### G. Event sources
+- **G1** [auto] A Home Assistant sensor (`binary_sensor.test_have` → on) gives an event with the right type ("person")
+  and a picture from the right camera; the event ends when the sensor goes off.
+- **G2** [auto] The camera's own AI (ONVIF) gives a "kamera-AI" event, which ends when the AI ends.
+- **G3** [auto] Camera recording "on events": the recording around the event is kept and can be played.
+- **G4** [auto] Number plates: on an event on Indkørsel, 3 pictures are sent to AI Task; a foreign plate is added to
+  the to-do list, one of the household's own plates is not.
+- **G5** [auto] At most one number-plate check per camera per 20 s.
+- **G6** [auto] When a camera stops working, a Home Assistant notification "x af y kameraer virker" is sent.
+
+### H. Simple view (Rikke)
+- **H1** [auto] The view follows the Home Assistant user (Enkel for one user, Avanceret for another).
+- **H2** [auto] Enkel: the wall shows live only, no timeline or buttons.
+- **H3** [auto] Enkel: one click opens the camera enlarged and live; buttons and timeline are visible; ⏮/⏭ exist.
+- **H4** [auto] Enkel: "← Tilbage" always returns to the live wall.
+
+### I. Phone
+- **I1** [auto] Portrait 390×800: the wall has no horizontal scrolling, the tiles are visible.
+- **I2** [auto] Portrait, enlarged, Enkel: the whole picture is shown, the button row fits on one line, the page is not
+  turned.
+- **I3** [auto] Portrait, enlarged, Avanceret: the page turns to landscape (when the app cannot turn by itself).
+- **I4** [auto] Landscape 800×360: buttons and timeline are inside the screen.
+- **I5** [manual] The Home Assistant app on Android and iPhone: live, enlarged and playback work.
+
+**Zoom must fill as much as possible.** In the enlarged view, the video picture (measured inside the element, in the
+camera's own aspect ratio) must be at least 90 % of the largest picture the screen allows while buttons and timeline
+stay visible (the screen minus the strip they take).
+- **I6** [auto] Pc 1400×900, Enkel and Avanceret.
+- **I7** [auto] Phone portrait 390×800, Enkel (the page is not turned; the picture fills the width).
+- **I8** [auto] Phone portrait 390×800, Avanceret (the page is turned; the picture uses the whole screen height).
+- **I9** [auto] Phone landscape 800×360, Enkel and Avanceret, both live and playback.
+
+### J. General
+- **J1** [auto] No JavaScript errors on any page (applies to all browser tests).
+- **J2** [auto] The page responds: switching between Video, Hændelser and Indstillinger takes under 2 s.
+- **J3** [auto] hassnvr's log has no Python errors (Traceback) after the test run.
+
+### M. Local access (only the NVR moves to the local network)
+At home over Nabu Casa, the Kameraer page opens itself alone on the NVR's own port on the local network
+(`http://<HA's address>:8098`). The rest of Home Assistant, other tabs and the HA app stay on their address. The port
+needs a login cookie, which can only be had with a one-time ticket from the Kameraer page inside Home Assistant.
+- **M1** [auto] The local port answers 401 without login (page, API, recordings, live); the ticket can only be fetched
+  through Home Assistant and only by an HA user.
+- **M2** [auto] The ticket works once and gives a cookie; a forged ticket is refused, and a ticket cannot be used as a
+  cookie.
+- **M3** [auto] The cookie is HttpOnly/SameSite; the local page knows the HA user (Enkel/Avanceret follows along) and
+  the Nabu Casa address it came from.
+- **M4** [auto] At home over Nabu Casa: a message with "Bliv her", and after 3 s only the Kameraer page moves to the
+  local port (the video wall works there). Away: no switch.
+- **M5** [auto] On the local page: a "Home Assistant" button back, and when the local network disappears (leaving the
+  house), the page goes back to the Nabu Casa address by itself within about 10 s.
+- **M6** [auto] The Home Assistant app does not switch (it has its own switch between local and external address).
+- **M7** [manual] On a real phone/pc: at home over Nabu Casa → local page; leave the wifi → back to Nabu Casa.
+
+### K. Vemmingbund (Foscam and ONVIF cameras, from 0.17.0)
+The test environment has two extra cameras that the test adds itself through Settings: a Foscam camera (orange,
+127.0.0.6, motion through the camera's CGI) and an ONVIF camera (cyan, 127.0.0.7, which reports three streams:
+1920×1080, 640×360 and a 320×180 one that gives no video).
+- **K1** [auto] A Foscam camera can be added as type Foscam, records and is shown on the wall (right colour).
+- **K2** [auto] If motion detection is switched off in the Foscam camera, this is shown on the camera card and in the
+  camera's form; the button "Slå bevægelse til" switches it on in the camera (and fills an empty schedule), after which
+  the status is "forbundet".
+- **K3** [auto] Motion in the Foscam camera gives a "bevægelse" event, which ends when the motion stops.
+- **K4** [auto] A wrong password on Foscam gives the error "forkert brugernavn eller kodeord"; the password never
+  appears in answers to the browser or in the log.
+- **K5** [auto] ONVIF camera: the stream addresses are fetched from the camera, but with the IP address we know; the
+  largest stream becomes the main stream.
+- **K6** [auto] ONVIF: a sub stream that gives no video is skipped; the smallest one that works is used on the wall.
+- **K7** [auto] A camera that is switched off is also tested on Save (the error is shown), and it says that it does not
+  record.
+- **K9** [auto] Foscam: the sensitivity is shown with the camera's own steps (Lavest … Høj) and can be saved in the
+  camera.
+- **K10** [auto] ONVIF: the sensitivity (0–100) is read from the camera and can be saved in the camera.
+
+**Vemmingbund has no NUC and therefore no AI detector.** Events come only from the cameras themselves (Foscam motion,
+the ONVIF camera's motion alarm through an HA sensor). This is covered by K3, K11 and K12:
+- **K11** [auto] Without the AI detector: a Foscam camera recording on events shows and keeps only the recording around
+  the camera's own motion.
+- **K12** [auto] If the AI detector disappears (its sensor becomes "unavailable", e.g. when the NUC is off), no event is
+  made, recording goes on, and events come again when the sensor is back.
+- **K13** [auto] Cameras with the password inside the RTSP address (e.g. `/user=…_password=…_channel=…`, like
+  Vemmingbund's terrace camera): the password is never sent to the browser and is not in the log, and the real address
+  is kept when the camera is saved from the form.
+- **K14** [auto] Foscam: blind zones are clicked in the camera's grid (10×10) on top of the picture from the right
+  camera, saved in the camera without changing other settings, shown again afterwards and can be removed.
+- **K15** [auto] ONVIF: blind zones can be dragged and saved in the camera's own grid (22×18); the sensitivity is
+  unchanged.
+- **K16** [auto] Not all cells can be made blind, "Fortryd" works, and a camera without zones still shows the
+  sensitivity.
+- **K17** [auto] Phone: the zone picture fits the screen width, and a tap toggles a cell.
+- **K18** [manual] On a real camera: walk through a blind zone (no event) and outside it (event).
+- **K8** [manual] `cache_in_ram` switched on (Vemmingbund, SD card): recordings still reach the storage, and memory does
+  not fill up (checked in the smoke test at Vemmingbund).
+
+### N. The cameras' clocks (the time in the picture)
+- **N1** [auto] A Foscam camera without internet whose clock is years behind gets the right time by itself; the date
+  and time format are kept.
+- **N2** [auto] ONVIF camera: a clock that is more than 5 s off is corrected; a clock that is right is left alone.
+- **N3** [auto] The camera card shows when the clock was set and how far off it was.
+- **N4** [auto] If the camera does not keep the time, this is shown on the card, and recording goes on.
+- **N6** [auto] Reolink ignores the time over ONVIF; the clock is set through the camera's own API, and time zone,
+  daylight saving and date format are kept.
+- **N5** [manual] The time in the picture itself is right on every camera type (smoke test L15), also after the switch
+  to daylight saving time.
+
+---
+
+## The AI detector (NUC)
+The AI detector has its own acceptance test in the repo `taugusti/hassnvr-AIdetektor` (`tests/acceptance/SPEC.md`,
+items NA–ND and smoke test L-N1–L-N10). Here in hassnvr only what hassnvr sees of it is tested: ordinary HA sensors
+(G1, K12).
+
+## Part 2 – smoke test on the real system (after installation)
+
+See `smoke_prod.md`. Run on both Home Assistant systems where hassnvr is installed (Omøvænget and Vemmingbund). In
+short: the version matches, all cameras (except known offline ones) record, the event listener and camera AI are
+connected, new recordings in the last 5 min, a clip can be fetched, no errors in the log since start.
+
+## Change log of the test
+- 2026-12-28: first version (A–K).
+- 2026-12-28: M1–M7 (only the NVR moves to the local address).
+- 2026-12-28: K11–K13 (Vemmingbund without the AI detector, password in the RTSP address).
+- 2026-12-28: I6–I9 (zoom fills the screen on pc and phone, portrait and landscape). K covers the Vemmingbund changes
+  in 0.17.0–0.18.0.
+- 2026-12-28: N1–N5 and L15 (the cameras' clocks, 0.21.0). N6 (Reolink, 0.21.1).
+- 2026-12-28: K14–K18 and L14 (blind zones, 0.19.0). D3 now measures inside one recording; it failed at random at the
+  file change (also in 0.18.2). The file change is tested in D4.
+- 2026-12-29: the spec, smoke test and test descriptions are in English; rule that Claude iterates until all pass.

@@ -1,4 +1,4 @@
-"""D. Forstørret kamera ("zoom")"""
+"""D. Enlarged camera ("zoom")"""
 import time
 
 from conftest import api, colour_is, BASE, http
@@ -20,7 +20,7 @@ def open_cam(pg, cam, t=None):
 
 
 def test_d1(page):
-    """D1 Live: rigtig video der bevæger sig, mærket viser ● LIVE og knappen ⏸"""
+    """D1 Live: real video that moves, the badge shows ● LIVE and the button ⏸"""
     pg = page().open()
     open_cam(pg, "have"); pg.wait(5000)
     a = frames(pg); pg.wait(3000); b = frames(pg)
@@ -31,7 +31,7 @@ def test_d1(page):
 
 
 def test_d2(page):
-    """D2 Pause fryser live-billedet, ▶ går tilbage til live"""
+    """D2 Pause freezes the live picture, ▶ returns to live"""
     pg = page().open()
     open_cam(pg, "dor"); pg.wait(4000)
     pg.p.click("#v-play"); pg.wait(500)
@@ -45,7 +45,7 @@ def test_d2(page):
 
 
 def test_d3(page):
-    """D3 Afspilning: video inden for 8 s, bevæger sig, rigtigt kamera, uret følger videoen"""
+    """D3 Playback: video within 8 s, it moves, right camera, the clock follows the video"""
     t = a_recording("dor", 60)
     # start 1 s into a recording: the frame counter belongs to one <video>, and the player changes to the other one
     # at the next recording, which made this measurement fail at random (crossing the boundary is D4)
@@ -57,7 +57,7 @@ def test_d3(page):
     t0 = time.time()
     while time.time() - t0 < 8 and not pg.js(f"{CUR_VIDEO}.currentTime > 0 && !{CUR_VIDEO}.paused"):
         pg.wait(250)
-    assert pg.js(f"!{CUR_VIDEO}.paused"), "video startede ikke inden for 8 s"
+    assert pg.js(f"!{CUR_VIDEO}.paused"), "video did not start within 8 s"
     start_clock, start_wall = pg.js("Video.cur()"), time.time()
     a = frames(pg); pg.wait(4000); b = frames(pg)
     if (b - a) / 4 < 5:          # the 2-core test machine is sometimes busy with the other recordings: measure once more
@@ -70,18 +70,18 @@ def test_d3(page):
 
 
 def test_d4(page):
-    """D4 Afspilning fortsætter over grænsen mellem to optagelser"""
+    """D4 Playback continues across the boundary between two recordings"""
     t = a_recording("dor", 80)
     segs = api(f"api/segments?camera=dor&start={t - 30}&end={t + 30}")
     s = next(s for s in segs if s["start"] <= t <= s["end"])
     pg = page().open()
     open_cam(pg, "dor", s["end"] - 3); pg.wait(9000)
-    assert pg.js("Video.cur()") > s["end"] + 2, "afspilningen gik ikke videre til næste optagelse"
+    assert pg.js("Video.cur()") > s["end"] + 2, "playback did not go on to the next recording"
     assert pg.js(f"!{CUR_VIDEO}.paused")
 
 
 def test_d5(page):
-    """D5 Hastighed 2× afspiller ca. dobbelt så hurtigt"""
+    """D5 Speed 2× plays about twice as fast"""
     t = a_recording("dor", 120)
     pg = page().open()
     open_cam(pg, "dor", t); pg.wait(4000)
@@ -92,7 +92,7 @@ def test_d5(page):
 
 
 def test_d6(page):
-    """D6 ← Tilbage (og Esc) går tilbage til væggen"""
+    """D6 ← Tilbage (and Esc) returns to the wall"""
     pg = page().open()
     open_cam(pg, "have"); pg.wait(1500)
     assert pg.p.is_visible("#v-back")
@@ -104,7 +104,7 @@ def test_d6(page):
 
 
 def test_d7(page):
-    """D7 ⬇ henter det aktuelle klip"""
+    """D7 ⬇ downloads the current clip"""
     t = a_recording("dor", 60)
     pg = page().open()
     open_cam(pg, "dor", t); pg.wait(3000)
@@ -115,7 +115,7 @@ def test_d7(page):
 
 
 def test_d8(page):
-    """D8 Dyb link #play=<kamera>@<tid> åbner optagelsen ved tidspunktet"""
+    """D8 Deep link #play=<camera>@<time> opens the recording at that time"""
     t = a_recording("have", 60)
     pg = page()
     pg.p.goto(BASE + f"#play=have@{int(t)}"); pg.wait(5000)
@@ -124,9 +124,9 @@ def test_d8(page):
 
 
 def test_d9(page, world):
-    """D9 👍/👎 ved en hændelse gemmes på hændelsen og kan fjernes igen"""
+    """D9 👍/👎 at an event is stored on the event and can be removed again"""
     ev = world.get("ev_have")
-    assert ev, "kræver G1"
+    assert ev, "needs G1"
     pg = page().open()
     open_cam(pg, "have", ev["start"] + 1); pg.wait(3000)
     pg.js("Video.setPlaying(false); Video.vids.forEach(v => v.pause())"); pg.wait(300)
@@ -140,7 +140,7 @@ def test_d9(page, world):
 
 
 def test_d10(page, world):
-    """D10 Mangler en optagelsesfil, springer afspilningen videre"""
+    """D10 If a recording file is missing, playback skips ahead"""
     import os
     t = a_recording("dor", 150)
     segs = api(f"api/segments?camera=dor&start={t - 30}&end={t + 40}")
@@ -150,6 +150,6 @@ def test_d10(page, world):
     try:
         pg = page().open()
         open_cam(pg, "dor", s["start"] + 1); pg.wait(9000)
-        assert pg.js("Video.cur()") > s["end"], "afspilningen hang ved den manglende fil"
+        assert pg.js("Video.cur()") > s["end"], "playback got stuck at the missing file"
     finally:
         os.rename(f + ".gone", f)

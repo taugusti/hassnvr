@@ -1,4 +1,4 @@
-"""C. Tidslinje"""
+"""C. Timeline"""
 import re
 import time
 
@@ -16,22 +16,22 @@ def labels(pg):
 def a_recording(cam="dor", back=40):
     """a moment with recording on both sides (back seconds ago)"""
     from conftest import wait_for, world_started
-    wait_for(lambda: time.time() - world_started() > back + 25, back + 60, 1, "nok optagelse")
+    wait_for(lambda: time.time() - world_started() > back + 25, back + 60, 1, "enough recording")
     t = time.time() - back
     segs = api(f"api/segments?camera={cam}&start={t - 60}&end={t + 60}")
-    assert any(s["start"] <= t <= s["end"] for s in segs), "ingen optagelse at teste med"
+    assert any(s["start"] <= t <= s["end"] for s in segs), "no recording to test with"
     return t
 
 
 def test_c1(page):
-    """C1 Tidslinjen viser ±12 timer omkring markøren, når siden åbnes"""
+    """C1 The timeline shows ±12 hours around the marker when the page opens"""
     pg = page().open()
     assert pg.js("Video.span") == 24 * 3600
     assert abs(pg.js("Video.xToTime(0) - Video.cur()") + 12 * 3600) < 60
 
 
 def test_c2(page):
-    """C2 Zoom med musehjulet ændrer tidsrummet; tidspunkterne er runde"""
+    """C2 Zooming with the mouse wheel changes the time span; the labels are round times"""
     pg = page().open()
     pg.js(LABELS_JS)
     for span, step_min in ((24 * 3600, 60), (3600, 5)):
@@ -49,7 +49,7 @@ def test_c2(page):
 
 
 def test_c3(page):
-    """C3 Træk i tidslinjen flytter tiden bagud, og "● Live" går tilbage til live"""
+    """C3 Dragging the timeline moves time back, and "● Live" returns to live"""
     pg = page().open()
     pg.js("Video.setSpan(3600)")
     pg.p.query_selector("#timeline").scroll_into_view_if_needed()
@@ -66,7 +66,7 @@ def test_c3(page):
 
 
 def test_c4(page, world):
-    """C4 Optagede perioder og hændelser hentes og tegnes for det viste tidsrum"""
+    """C4 Recorded periods and events are fetched and drawn for the time span shown"""
     pg = page().open()
     pg.js("Video.select('have')"); pg.wait(1500)
     assert pg.js("Video.segs.length") > 2
@@ -74,7 +74,7 @@ def test_c4(page, world):
 
 
 def test_c5(page):
-    """C5 −10s / +10s flytter tiden 10 sekunder"""
+    """C5 −10s / +10s move the time by 10 seconds"""
     pg = page().open()
     t = a_recording()
     pg.js(f"Video.seek({t})"); pg.wait(500)
@@ -87,9 +87,9 @@ def test_c5(page):
 
 
 def test_c6(page, world):
-    """C6 ⏮ / ⏭ hopper til forrige/næste hændelse"""
+    """C6 ⏮ / ⏭ jump to the previous/next event"""
     ev = world.get("ev_have")
-    assert ev, "kræver G1"
+    assert ev, "needs G1"
     pg = page().open()
     pg.js("Video.select('have')"); pg.wait(1200)
     pg.js(f"Video.seek({ev['start'] + 120})"); pg.wait(600)
@@ -101,7 +101,7 @@ def test_c6(page, world):
 
 
 def test_c7(page):
-    """C7 Væggen i afspilning viser et billede fra det rigtige kamera på det tidspunkt"""
+    """C7 The wall in playback shows a picture from the right camera at that time"""
     pg = page().open()
     t = a_recording()
     pg.js(f"Video.seek({t})"); pg.wait(5000)
@@ -111,9 +111,9 @@ def test_c7(page):
 
 
 def test_c8(world):
-    """C8 Minutter uden hændelse på et kamera der optager ved hændelser vises ikke som optaget"""
+    """C8 Minutes without an event on a camera recording on events are not shown as recorded"""
     ev = world.get("ev_ai")
-    assert ev, "kræver G2"
+    assert ev, "needs G2"
     now = time.time()
     segs = api(f"api/segments?camera=indkorsel&start={now - 3600}&end={now}")
     # everything shown must be near an event (pre 3 s / post 5 s, a segment is 10 s)

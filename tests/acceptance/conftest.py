@@ -280,14 +280,14 @@ def pytest_sessionfinish(session, exitstatus):
         ver = re.search(r'^version:\s*"?([^"\n]+)', open(os.path.join(REPO, "hassnvr", "config.yaml")).read(), re.M).group(1)
     except Exception:  # noqa: BLE001
         pass
-    lines = [f"# Accepttest hassnvr {ver} – resultat {time.strftime('%Y-%m-%d %H:%M')}", "",
-             f"**{ok} af {len(RESULTS)} bestået.**", "", "| Status | Test | Tid (s) |", "|---|---|---|"]
+    lines = [f"# Acceptance test hassnvr {ver} – result {time.strftime('%Y-%m-%d %H:%M')}", "",
+             f"**{ok} of {len(RESULTS)} passed.**", "", "| Status | Test | Time (s) |", "|---|---|---|"]
     for r in RESULTS:
         mark = {"passed": "✅", "failed": "❌", "skipped": "⏭"}.get(r["outcome"], r["outcome"])
         lines.append(f"| {mark} | {r['doc']} | {r['secs']} |")
     fails = [r for r in RESULTS if r["outcome"] == "failed"]
     if fails:
-        lines += ["", "## Fejl", ""]
+        lines += ["", "## Failures", ""]
         for r in fails:
             lines += [f"### {r['doc']}", "```", r["msg"], "```"]
     open(os.path.join(OUT, "report.md"), "w").write("\n".join(lines) + "\n")

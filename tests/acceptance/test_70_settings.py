@@ -1,4 +1,4 @@
-"""F. Indstillinger"""
+"""F. Settings"""
 import time
 
 from conftest import api, fake, wait_for, colour_is, NEW_HOST
@@ -9,7 +9,7 @@ def card(pg, cid):
 
 
 def test_f1(page):
-    """F1 Versionsnummer øverst, Visning for mig (Enkel/Avanceret), lager med bjælke"""
+    """F1 Version at the top, Visning for mig (Enkel/Avanceret), storage with a bar"""
     pg = page().open("cameras", 2500)
     txt = pg.js("$('#sys-summary').innerText")
     assert txt.strip().startswith("hassnvr acceptance"), txt[:80]
@@ -19,7 +19,7 @@ def test_f1(page):
 
 
 def test_f2(page):
-    """F2 Kamerakort med billede, navn, IP, type, codec og optagestatus; Offline med fejl i rødt"""
+    """F2 Camera cards with picture, name, IP, type, codec and recording status; Offline with its error in red"""
     pg = page().open("cameras", 4000)
     have = card(pg, "have")
     assert "Have" in have and "127.0.0.2" in have and "hikvision" in have and "H264 640×360" in have and "optager" in have, have
@@ -31,7 +31,7 @@ def test_f2(page):
 
 
 def test_f3(page):
-    """F3 Tilføj kamera: Vis billede viser billedet, Gem gemmer og kameraet kommer på væggen"""
+    """F3 Add a camera: Vis billede shows the picture, Gem saves and the camera appears on the wall"""
     pg = page().open("cameras", 2500)
     pg.p.click("#cam-add")
     pg.p.fill("#f-name", "Nyt")
@@ -43,22 +43,22 @@ def test_f3(page):
     assert "Forbindelse OK" in pg.js("$('#f-result').innerText")
     assert colour_is(pg.js("__colour(document.querySelector('#f-result img'))"), "nyt")
     pg.p.click("#f-save")
-    wait_for(lambda: any(c["id"] == "nyt" for c in api("api/cameras")), 30, what="gemt")
+    wait_for(lambda: any(c["id"] == "nyt" for c in api("api/cameras")), 30, what="saved")
     wait_for(lambda: next(c for c in api("api/cameras") if c["id"] == "nyt")["recorder"]["state"] == "recording", 30,
-             what="optager")
+             what="recording")
     pg.js("show('video')"); pg.wait(5000)
     rgb = pg.js("__colour(document.querySelector(\"#wall .tile[data-id='nyt'] img\"))")
     assert colour_is(rgb, "nyt"), rgb
 
 
 def test_f4(page):
-    """F4 Ret kamera (navn) slår igennem uden at de andre kameraer holder op med at optage"""
+    """F4 Editing a camera (name) takes effect without the other cameras stopping recording"""
     before = {c["id"]: c["recorder"].get("restarts", 0) for c in api("api/cameras")}
     pg = page().open("cameras", 2500)
     pg.p.click(".camcard[data-id='nyt']"); pg.wait(500)
     pg.p.fill("#f-name", "Nyt 2")
     pg.p.click("#f-save")
-    wait_for(lambda: any(c["name"] == "Nyt 2" for c in api("api/cameras")), 30, what="omdøbt")
+    wait_for(lambda: any(c["name"] == "Nyt 2" for c in api("api/cameras")), 30, what="renamed")
     time.sleep(3)
     after = {c["id"]: c for c in api("api/cameras")}
     for cid in ("have", "dor"):
@@ -67,7 +67,7 @@ def test_f4(page):
 
 
 def test_f5(page):
-    """F5 To kameraer med samme IP afvises med en forståelig besked"""
+    """F5 Two cameras with the same IP are refused with an understandable message"""
     pg = page().open("cameras", 2500)
     pg.p.click("#cam-add")
     pg.p.fill("#f-name", "Dublet")
@@ -80,11 +80,11 @@ def test_f5(page):
 
 
 def test_f6(page):
-    """F6 Slet kamera fjerner det fra væggen og listen"""
+    """F6 Deleting a camera removes it from the wall and the list"""
     pg = page().open("cameras", 2500)
     pg.p.click(".camcard[data-id='nyt']"); pg.wait(500)
     pg.p.click("#f-delete")                       # the confirm() is answered yes by the test page
-    wait_for(lambda: not any(c["id"] == "nyt" for c in api("api/cameras")), 20, what="slettet")
+    wait_for(lambda: not any(c["id"] == "nyt" for c in api("api/cameras")), 20, what="deleted")
     pg.wait(1000)
     assert card(pg, "nyt") is None
     pg.js("show('video')"); pg.wait(1500)
@@ -92,7 +92,7 @@ def test_f6(page):
 
 
 def test_f7(world):
-    """F7 Kodeord sendes aldrig tilbage til browseren"""
+    """F7 Passwords are never sent back to the browser"""
     import json
     raw = json.dumps(api("api/config/cameras")) + json.dumps(api("api/cameras")) + json.dumps(api("api/status"))
     assert "password\": \"" not in raw.replace("has_password", "")
@@ -100,12 +100,12 @@ def test_f7(world):
 
 
 def test_f8(page):
-    """F8 Mister NVR'en forbindelsen til HA's hændelser, vises en rød advarsel øverst"""
+    """F8 If the NVR loses its connection to HA's events, a red warning is shown at the top"""
     fake("/_test/ws", {"down": True})
     try:
-        wait_for(lambda: not api("api/status")["events"]["connected"], 40, what="afbrudt")
+        wait_for(lambda: not api("api/status")["events"]["connected"], 40, what="disconnected")
         pg = page().open("cameras", 2500)
         assert "ingen hændelser fra Home Assistant" in pg.js("$('#sys-summary').innerText")
     finally:
         fake("/_test/ws", {"down": False})
-    wait_for(lambda: api("api/status")["events"]["connected"], 90, 2, "forbundet igen")
+    wait_for(lambda: api("api/status")["events"]["connected"], 90, 2, "connected again")

@@ -1,4 +1,4 @@
-"""M. Lokal adgang: kun Kameraer skifter til det lokale net, når man er hjemme"""
+"""M. Local access: only the NVR moves to the local network when you are at home"""
 import json
 import time
 import urllib.error
@@ -43,7 +43,7 @@ def ticket(user="thomas"):
 
 
 def test_m1(world):
-    """M1 Den lokale port kræver login: side, API, optagelser og live svarer 401 uden; billet-adressen kun via HA"""
+    """M1 The local port needs login: page, API, recordings and live answer 401 without; the ticket only through HA"""
     for path in ("", "api/cameras", "api/config/cameras", "rec/dor/x.mp4", "api/live/dor_sub.jpg"):
         assert get(LOCAL + path)[0] == 401, path
     assert get(LOCAL + "api/local-ticket")[0] == 403
@@ -51,21 +51,21 @@ def test_m1(world):
 
 
 def test_m2(world):
-    """M2 Billetten fra HA åbner den lokale side én gang og giver en sikker cookie; forfalsket billet afvises"""
+    """M2 The ticket from HA opens the local page once and gives a secure cookie; a forged ticket is refused"""
     status, t = ticket()
     assert status == 200 and t["url"].startswith("http://127.0.0.1:8098/local/login?t="), t
     code, cookie = login(t["url"])
     assert code == 302 and cookie and cookie.startswith("hassnvr_local=")
     assert get(LOCAL + "api/cameras", cookie)[0] == 200
-    assert login(t["url"])[0] == 403, "billetten kunne bruges to gange"
+    assert login(t["url"])[0] == 403, "the ticket could be used twice"
     tok = parse_qs(urlsplit(t["url"]).query)["t"][0]
     assert login(LOCAL + "local/login?t=" + tok[:-3] + "AAA")[0] == 403
-    assert get(LOCAL + "api/cameras", "hassnvr_local=" + tok)[0] == 401, "en billet er ikke en cookie"
+    assert get(LOCAL + "api/cameras", "hassnvr_local=" + tok)[0] == 401, "a ticket is not a cookie"
     world["local_cookie"] = cookie
 
 
 def test_m3(world):
-    """M3 Cookien er HttpOnly; den lokale side kender brugeren (visning pr. HA-bruger) og hvor den kom fra"""
+    """M3 The cookie is HttpOnly; the local page knows the user (view per HA user) and where it came from"""
     status, t = ticket(user="rikke")
     u = urlsplit(t["url"])
     r = urllib.request.build_opener(NoRedirect)
@@ -84,7 +84,7 @@ def test_m3(world):
 
 
 def test_m4(page, world):
-    """M4 Hjemme via Nabu Casa: kun Kameraer-siden flytter til den lokale port (med "Bliv her"), ikke HA"""
+    """M4 At home over Nabu Casa: only the Kameraer page moves to the local port (with "Bliv her"), not HA"""
     pg = page(headers={"X-Forwarded-For": HOME_IP}).open()
     assert api("api/where", headers={"X-Forwarded-For": HOME_IP})["where"] == "home"
     pg.js("""() => { window._went = null; goLocalIfHome({protocol: 'https:', hostname: 'abcd1234.ui.nabu.casa',
@@ -107,7 +107,7 @@ def test_m4(page, world):
 
 
 def test_m5(page, world):
-    """M5 Den lokale side viser video, og når det lokale net forsvinder (man går hjemmefra), går den selv tilbage"""
+    """M5 The local page shows video, and when the local network disappears (leaving the house), it goes back by itself"""
     status, t = ticket()
     pg = page(user=None)
     pg.p.route("https://abcd1234.ui.nabu.casa/**", lambda r: r.fulfill(status=200, body="Nabu Casa", content_type="text/html"))
@@ -122,7 +122,7 @@ def test_m5(page, world):
 
 
 def test_m6(page, world):
-    """M6 Home Assistant-appen skifter ikke (den har sit eget skift mellem lokal og ekstern adresse)"""
+    """M6 The Home Assistant app does not switch (it has its own switch between local and external address)"""
     pg = page(headers={"X-Forwarded-For": HOME_IP},
               user_agent="Mozilla/5.0 (Linux; Android 14) Home Assistant/2026.12.0-21000 (Android 14; Pixel 8)").open()
     pg.js("""() => { window._went = null; goLocalIfHome({protocol: 'https:', hostname: 'abcd1234.ui.nabu.casa',

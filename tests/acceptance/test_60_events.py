@@ -1,4 +1,4 @@
-"""E. Hændelser-siden"""
+"""E. Events page"""
 
 
 def cards(pg):
@@ -6,8 +6,8 @@ def cards(pg):
 
 
 def test_e1(page, world):
-    """E1 Hændelser vises som kort med kamera, type, tid og billede"""
-    assert world.get("ev_have"), "kræver G1"
+    """E1 Events are shown as cards with camera, type, time and picture"""
+    assert world.get("ev_have"), "needs G1"
     pg = page().open("events", 2500)
     c = cards(pg)
     assert any("Have" in x and "person" in x for x in c), c
@@ -16,7 +16,7 @@ def test_e1(page, world):
 
 
 def test_e2(page, world):
-    """E2 Filtrene kamera, type, markering og tidsrum virker"""
+    """E2 The filters camera, type, verdict and time span work"""
     pg = page().open("events", 2500)
     pg.p.select_option("#ev-camera", "have"); pg.wait(1200)
     assert cards(pg) and all("Have" in x for x in cards(pg))
@@ -33,9 +33,9 @@ def test_e2(page, world):
 
 
 def test_e3(page, world):
-    """E3 Klik på en hændelse åbner den forstørret ved hændelsen; ← Tilbage går til Hændelser"""
+    """E3 Clicking an event opens it enlarged at the event; ← Tilbage goes back to the Events page"""
     ev = world.get("ev_have")
-    assert ev, "kræver G1"
+    assert ev, "needs G1"
     pg = page().open("events", 2500)
     pg.p.click(f"#ev-grid .evcard[data-ev='{ev['id']}']"); pg.wait(3000)
     assert pg.js("[Video.mode, Video.cam]") == ["single", "have"]

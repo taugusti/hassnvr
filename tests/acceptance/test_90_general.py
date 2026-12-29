@@ -1,4 +1,4 @@
-"""J. Generelt (kører til sidst)"""
+"""J. General (runs last)"""
 import os
 import time
 
@@ -6,7 +6,7 @@ from conftest import OUT
 
 
 def test_j1(page):
-    """J1 Ingen JavaScript-fejl på nogen side"""
+    """J1 No JavaScript errors on any page"""
     pg = page().open()
     for v in ("events", "cameras", "video"):
         pg.js(f"show('{v}')"); pg.wait(1500)
@@ -14,7 +14,7 @@ def test_j1(page):
 
 
 def test_j2(page):
-    """J2 Skift mellem Video, Hændelser og Indstillinger tager under 2 s"""
+    """J2 Switching between Video, Hændelser and Indstillinger takes under 2 s"""
     pg = page().open(wait=2500)
     for v, sel in (("events", "#ev-grid .evcard, #ev-grid .muted"), ("cameras", ".camcard"), ("video", "#wall .tile")):
         t = time.time()
@@ -24,7 +24,7 @@ def test_j2(page):
 
 
 def test_j3(world):
-    """J3 hassnvr's log har ingen Python-fejl (Traceback) efter testkørslen"""
+    """J3 hassnvr's log has no Python errors (Traceback) after the test run"""
     lines = open(os.path.join(OUT, "hassnvr.log"), encoding="utf-8", errors="replace").read().splitlines()
     log = "\n".join(l for l in lines if " go2rtc: " not in l)      # the test's stand-in go2rtc, not hassnvr
     assert "Traceback" not in log, log[log.index("Traceback") - 300: log.index("Traceback") + 1500]

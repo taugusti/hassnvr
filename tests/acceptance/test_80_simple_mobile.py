@@ -1,4 +1,4 @@
-"""H. Enkel visning (Rikke) og I. Telefon"""
+"""H. Simple view (Rikke) and I. Phone"""
 from conftest import BASE, http
 
 VISIBLE_IN_VIEW = """() => [...document.querySelectorAll('.controls > *, #timeline')].filter(e => e.offsetParent)
@@ -14,7 +14,7 @@ def tile_click(pg, cam):
 
 
 def test_h1(page):
-    """H1 Visningen følger Home Assistant-brugeren (Enkel for én, Avanceret for en anden)"""
+    """H1 The view follows the Home Assistant user (Enkel for one, Avanceret for another)"""
     set_mode("rikke", "simple")
     a = page(user="rikke").open()
     b = page(user="thomas").open()
@@ -23,7 +23,7 @@ def test_h1(page):
 
 
 def test_h2(page):
-    """H2 Enkel: væggen viser kun live, ingen tidslinje eller knapper"""
+    """H2 Enkel: the wall shows live only, no timeline or buttons"""
     set_mode("rikke", "simple")
     pg = page(user="rikke").open(wait=3000)
     assert not pg.p.is_visible("#timeline")
@@ -32,7 +32,7 @@ def test_h2(page):
 
 
 def test_h3(page):
-    """H3 Enkel: ét klik åbner kameraet forstørret i live; knapper, tidslinje og ⏮/⏭ er synlige"""
+    """H3 Enkel: one click opens the camera enlarged and live; buttons, timeline and ⏮/⏭ are visible"""
     set_mode("rikke", "simple")
     pg = page(user="rikke").open(wait=2000)
     tile_click(pg, "have"); pg.wait(3000)
@@ -42,7 +42,7 @@ def test_h3(page):
 
 
 def test_h4(page):
-    """H4 Enkel: ← Tilbage går altid tilbage til live-væggen"""
+    """H4 Enkel: ← Tilbage always returns to the live wall"""
     set_mode("rikke", "simple")
     pg = page(user="rikke").open(wait=2000)
     tile_click(pg, "dor"); pg.wait(2000)
@@ -54,14 +54,14 @@ def test_h4(page):
 
 
 def test_i1(page):
-    """I1 Telefon portræt: væggen har ingen vandret rulning, felterne er synlige"""
+    """I1 Phone portrait: the wall has no horizontal scrolling, the tiles are visible"""
     pg = page(width=390, height=800, mobile=True).open(wait=3000)
     assert pg.js("document.documentElement.scrollWidth <= innerWidth + 1")
     assert pg.js("[...document.querySelectorAll('#wall .tile')].every(t => t.getBoundingClientRect().width > 100)")
 
 
 def test_i2(page):
-    """I2 Telefon portræt, Enkel: hele billedet vises, knaprækken på én linje, siden drejes ikke"""
+    """I2 Phone portrait, Enkel: the whole picture is shown, the button row on one line, the page is not turned"""
     set_mode("rikke", "simple")
     pg = page(width=390, height=800, mobile=True, user="rikke").open(wait=2000)
     tile_click(pg, "have"); pg.wait(4000)
@@ -75,14 +75,14 @@ def test_i2(page):
 
 
 def test_i3(page):
-    """I3 Telefon portræt, Avanceret: siden drejes til liggende visning"""
+    """I3 Phone portrait, Avanceret: the page turns to landscape"""
     pg = page(width=390, height=800, mobile=True).open(wait=2000)
     pg.js("Video.openCam('have', null)"); pg.wait(2000)
     assert pg.js("document.body.classList.contains('rot')")
 
 
 def test_i4(page):
-    """I4 Telefon liggende 800×360: knapper og tidslinje er inden for skærmen"""
+    """I4 Phone landscape 800×360: buttons and timeline are inside the screen"""
     for user, mode in (("thomas", "advanced"), ("rikke", "simple")):
         set_mode(user, mode)
         pg = page(width=800, height=360, mobile=True, user=user).open(wait=2000)
@@ -112,12 +112,12 @@ def fill(pg, cam="have", t=None):
     pg.js(f"Video.openCam('{cam}', {'null' if t is None else t})")
     pg.wait(5000)
     f = pg.js(FILL_JS)
-    assert f, "ingen video"
+    assert f, "no video"
     return f
 
 
 def test_i6(page):
-    """I6 Zoom på pc fylder skærmen (Enkel og Avanceret)"""
+    """I6 Zoom on a pc fills the screen (Enkel and Avanceret)"""
     for user, mode in (("thomas", "advanced"), ("rikke", "simple")):
         set_mode(user, mode)
         f = fill(page(user=user).open())
@@ -125,21 +125,21 @@ def test_i6(page):
 
 
 def test_i7(page):
-    """I7 Zoom på telefon i portræt, Enkel: videoen fylder skærmens bredde"""
+    """I7 Zoom on a phone in portrait, Enkel: the video fills the screen width"""
     set_mode("rikke", "simple")
     f = fill(page(width=390, height=800, mobile=True, user="rikke").open())
     assert not f["rot"] and f["ratio"] >= MIN_FILL, f
 
 
 def test_i8(page):
-    """I8 Zoom på telefon i portræt, Avanceret: den drejede side bruger hele skærmens højde"""
+    """I8 Zoom on a phone in portrait, Avanceret: the turned page uses the whole screen height"""
     set_mode("thomas", "advanced")
     f = fill(page(width=390, height=800, mobile=True).open())
     assert f["rot"] and f["ratio"] >= MIN_FILL, f
 
 
 def test_i9(page):
-    """I9 Zoom på telefon liggende (live og afspilning, Enkel og Avanceret): videoen fylder resten af skærmen"""
+    """I9 Zoom on a phone in landscape (live and playback, Enkel and Avanceret): the video fills the rest of the screen"""
     import time
     for user, mode in (("thomas", "advanced"), ("rikke", "simple")):
         set_mode(user, mode)

@@ -1,4 +1,4 @@
-"""B. Videovæg (live)"""
+"""B. Video wall (live)"""
 from conftest import colour_is
 
 
@@ -7,7 +7,7 @@ def tiles(pg):
 
 
 def test_b1(page):
-    """B1 Væggen viser ét felt pr. aktivt kamera med kameraets navn"""
+    """B1 The wall shows one tile per active camera with the camera's name"""
     pg = page().open()
     t = dict(tiles(pg))
     assert set(t) == {"indkorsel", "have", "dor", "offline"}
@@ -15,7 +15,7 @@ def test_b1(page):
 
 
 def test_b2(page):
-    """B2 Live-billeder kommer frem, og hvert felt viser det rigtige kamera (farve)"""
+    """B2 Live pictures appear, and each tile shows the right camera (colour)"""
     pg = page().open(wait=6000)
     for cam in ("indkorsel", "have", "dor"):
         rgb = pg.js("(id) => __colour([...document.querySelectorAll('#wall .tile')].find(t => t.dataset.id === id).querySelector('img'))", cam)
@@ -23,7 +23,7 @@ def test_b2(page):
 
 
 def test_b3(page):
-    """B3 Live-billedet opdateres mindst 4 gange i sekundet pr. kamera på pc"""
+    """B3 The live picture updates at least 4 times a second per camera on a pc"""
     pg = page().open(wait=4000)
     pg.js("window._n = {}; for (const [id, s] of Video.feedSubs) { const f = s.onFrame; s.onFrame = () => { window._n[id] = (window._n[id] || 0) + 1; f(); }; }")
     pg.wait(5000)
@@ -34,14 +34,14 @@ def test_b3(page):
 
 
 def test_b4(page):
-    """B4 Offline-kameraet viser en besked i stedet for et billede"""
+    """B4 The offline camera shows a message instead of a picture"""
     pg = page().open(wait=4000)
     txt = pg.js("[...document.querySelectorAll('#wall .tile')].find(t => t.dataset.id === 'offline').innerText")
     assert any(w in txt.lower() for w in ("forbindelse", "svarer", "henter")), txt
 
 
 def test_b5(page):
-    """B5 Avanceret: ét klik vælger et kamera, et nyt klik fravælger det"""
+    """B5 Advanced: one click selects a camera, another click deselects it"""
     pg = page().open()
     pg.p.click("#wall .tile[data-id='have']") if pg.p.query_selector("#wall .tile[data-id='have']") else \
         pg.js("[...document.querySelectorAll('#wall .tile')].find(t => t.dataset.id === 'have').click()")
@@ -53,7 +53,7 @@ def test_b5(page):
 
 
 def test_b6(page):
-    """B6 Dobbeltklik og ⤢ åbner kameraet forstørret"""
+    """B6 Double-click and ⤢ open the camera enlarged"""
     pg = page().open()
     pg.js("[...document.querySelectorAll('#wall .tile')].find(t => t.dataset.id === 'dor').dispatchEvent(new MouseEvent('dblclick', {bubbles: true}))")
     pg.wait(1500)
