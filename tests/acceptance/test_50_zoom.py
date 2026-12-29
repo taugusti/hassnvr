@@ -145,6 +145,28 @@ def test_d13(page, world):
     assert "play=" not in pg.p.evaluate("location.hash"), "the link stays on the page (a reload would jump back)"
 
 
+def test_d14(page, world):
+    """D14 👍/👎 are shown in every enlarged view at an event: live during an ongoing event, Enkel and Avanceret, portrait and landscape"""
+    import time
+    from conftest import fake
+    from test_80_simple_mobile import set_mode
+    fake("/_test/state", {"entity_id": "binary_sensor.test_have", "state": "on"})
+    try:
+        time.sleep(3)
+        for user, mode in (("thomas", "advanced"), ("rikke", "simple")):
+            set_mode(user, mode)
+            for size in ({}, {"width": 390, "height": 800, "mobile": True}, {"width": 800, "height": 360, "mobile": True}):
+                pg = page(user=user, **size).open(wait=1500)
+                pg.js("Video.openCam('have', null)"); pg.wait(3000)
+                assert pg.js("Video.live"), "not live"
+                assert pg.p.is_visible("#v-verdict"), (mode, size, "no 👍/👎 during the ongoing event")
+                box = pg.p.query_selector("#v-verdict").bounding_box()
+                vw = pg.js("[innerWidth, innerHeight]")
+                assert box["x"] >= 0 and box["x"] + box["width"] <= vw[0] and box["y"] + box["height"] <= vw[1], (mode, size, box)
+    finally:
+        fake("/_test/state", {"entity_id": "binary_sensor.test_have", "state": "off"})
+
+
 def test_d9(page, world):
     """D9 👍/👎 at an event is stored on the event and can be removed again"""
     ev = world.get("ev_have")

@@ -75,10 +75,20 @@ def test_i2(page):
 
 
 def test_i3(page):
-    """I3 Phone portrait, Avanceret: the page turns to landscape"""
+    """I3 Phone, Avanceret: the enlarged camera is shown upright in portrait, and turning the phone switches to landscape"""
+    set_mode("thomas", "advanced")
     pg = page(width=390, height=800, mobile=True).open(wait=2000)
-    pg.js("Video.openCam('have', null)"); pg.wait(2000)
-    assert pg.js("document.body.classList.contains('rot')")
+    pg.js("Video.openCam('have', null)"); pg.wait(3000)
+    assert not pg.js("document.body.classList.contains('rot')"), "the page turned itself"
+    f = pg.js(FILL_JS)
+    assert f and not f["rot"] and f["ratio"] >= MIN_FILL, ("portrait", f)
+    pg.p.set_viewport_size({"width": 800, "height": 360}); pg.wait(2000)      # the user turns the phone
+    f = pg.js(FILL_JS)
+    assert f and f["ratio"] >= MIN_FILL, ("landscape", f)
+    els = pg.js(VISIBLE_IN_VIEW)
+    assert els and all(e[1] >= -1 and e[3] <= 801 and e[2] >= -1 and e[4] <= 361 for e in els), els
+    pg.p.set_viewport_size({"width": 390, "height": 800}); pg.wait(1500)      # and back upright
+    assert not pg.js("document.body.classList.contains('rot')") and pg.js(FILL_JS)["ratio"] >= MIN_FILL
 
 
 def test_i4(page):
@@ -132,10 +142,10 @@ def test_i7(page):
 
 
 def test_i8(page):
-    """I8 Zoom on a phone in portrait, Avanceret: the turned page uses the whole screen height"""
+    """I8 Zoom on a phone in portrait, Avanceret: not turned, the video fills the screen width"""
     set_mode("thomas", "advanced")
     f = fill(page(width=390, height=800, mobile=True).open())
-    assert f["rot"] and f["ratio"] >= MIN_FILL, f
+    assert not f["rot"] and f["ratio"] >= MIN_FILL, f
 
 
 def test_i9(page):

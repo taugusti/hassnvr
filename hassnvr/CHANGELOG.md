@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.22.1
+- Phones: the enlarged camera is no longer forced into landscape (no page turning, no orientation lock). It is shown upright, and turning the phone switches to the landscape layout.
+- 👍/👎 are shown in every enlarged view at an event: also live while an event is going on (new events show up within ~10 s), in Enkel and Avanceret, upright and sideways.
+- Events page: 👍/👎 on each card. Coming back from an enlarged event keeps the list where it was instead of jumping to the top.
+- Acceptance test: I3/I8 changed, D14, E4, E5.
+
 ## 0.22.0
 - Optional second opinion on events (option `detector`, default off): when a camera reports motion, a few pictures are sent to the new separate add-on **hassnvr detektor**, which runs a person and animal model on the same machine. The event gets a mark ("🤖 person 82 %", "🤖 ingen person/dyr") and, with a find, the picture where it was found. Nothing is left out or deleted yet: the Events page counts how many events the model would have sorted out, and can filter on it. If the detector is missing or slow, events and recording go on as before.
 - Test: a camera clock that drifts again later is set again by the hourly check (it already was; now it is tested).

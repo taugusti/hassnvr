@@ -42,3 +42,47 @@ def test_e3(page, world):
     assert abs(pg.js("Video.cur()") - ev["start"]) < 15
     pg.p.click("#v-back"); pg.wait(1200)
     assert pg.js("document.querySelector('#view-events').classList.contains('active')")
+
+
+def test_e4(page, world):
+    """E4 👍/👎 on an event card saves the verdict on the event (and a second tap removes it)"""
+    import time
+    from conftest import api
+    ev = world.get("ev_have")
+    assert ev, "needs G1"
+    pg = page().open("events", 2500)
+    btn = f"#ev-grid .evcard[data-ev='{ev['id']}'] .vbtn"
+    pg.p.click(btn + ":has-text('👎')"); pg.wait(800)
+    get = lambda: next(e for e in api(f"api/events?camera=have&start={ev['start'] - 1}&end={ev['start'] + 1}") if e["id"] == ev["id"])  # noqa: E731
+    assert get()["verdict"] == "fail"
+    assert pg.js(f"document.querySelector(\"#ev-grid .evcard[data-ev='{ev['id']}']\").classList.contains('v-fail')")
+    assert pg.js("[Video.mode]") == ["wall"] or not pg.js("document.querySelector('#view-video').classList.contains('active')"), \
+        "the tap opened the event"
+    pg.p.click(btn + ":has-text('👎')"); pg.wait(800)
+    assert not get()["verdict"]
+
+
+def test_e5(page, world):
+    """E5 Back from an enlarged event, the events list is where it was (not back at the top)"""
+    import time
+    from conftest import fake
+    # enough events for a long list on a phone
+    for _ in range(8):
+        fake("/_test/state", {"entity_id": "binary_sensor.test_have", "state": "on"}); time.sleep(1.2)
+        fake("/_test/state", {"entity_id": "binary_sensor.test_have", "state": "off"}); time.sleep(6.5)
+    for size in ({"width": 390, "height": 700, "mobile": True}, {"width": 800, "height": 500}):
+        pg = page(**size).open("events", 2500)
+        assert pg.js("document.documentElement.scrollHeight > innerHeight + 500"), "the list is too short to scroll"
+        ids = pg.js("[...document.querySelectorAll('#ev-grid .evcard')].map(c => c.dataset.ev)")
+        target = ids[min(len(ids) - 1, 8)]
+        sel = f"#ev-grid .evcard[data-ev='{target}']"
+        pg.js(f"document.querySelector(\"{sel}\").scrollIntoView({{block: 'center'}})"); pg.wait(500)
+        y = pg.js("scrollY")
+        assert y > 200, y
+        pg.p.click(sel + " img"); pg.wait(2500)
+        assert pg.js("Video.mode") == "single"
+        pg.p.click("#v-back"); pg.wait(2000)
+        assert pg.js("document.querySelector('#view-events').classList.contains('active')")
+        assert abs(pg.js("scrollY") - y) < 80, (pg.js("scrollY"), y)
+        r = pg.js(f"(() => {{ const r = document.querySelector(\"{sel}\").getBoundingClientRect(); return [r.top, r.bottom, innerHeight]; }})()")
+        assert r[1] > 0 and r[0] < r[2], ("the card is not in view", r)

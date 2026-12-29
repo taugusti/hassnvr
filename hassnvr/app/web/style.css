@@ -313,3 +313,7 @@ body.rot.mode-single #view-video { max-width: none; }
 body.rot .v-verdict { right: auto; left: 10px; }
 .evcard.v-ok { outline: 2px solid #2e7d32; }
 .evcard.v-fail { outline: 2px solid #c62828; opacity: .75; }
+/* 👍/👎 on the event cards */
+.v-verdict-card { justify-content: flex-end; gap: 6px; }
+.v-verdict-card .vbtn { font-size: 18px; padding: 1px 10px; border: 1px solid #777; border-radius: 4px; background: transparent; color: inherit; cursor: pointer; opacity: .75; }
+.v-verdict-card .vbtn.on { background: #555; border-color: #ddd; opacity: 1; }

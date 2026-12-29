@@ -97,11 +97,16 @@ For all browser tests: **no JavaScript errors** on the page (the test fails othe
   cameras).
 - **D13** [auto] A notification link (`/app/<slug>#play=<camera>@<time>` on Home Assistant's page around the NVR)
   opens the NVR zoomed in on that event, with the event's 👍/👎; the link is removed from the address afterwards.
+- **D14** [auto] 👍/👎 are shown in every enlarged view at an event of the camera – also live during an ongoing event –
+  in Enkel and Avanceret, on a pc and on a phone upright and sideways, and inside the screen.
 
 ### E. Events page
 - **E1** [auto] Events are shown as cards with camera, type, time and picture.
 - **E2** [auto] The filters camera, type, verdict and time span work.
 - **E3** [auto] Clicking an event opens the camera enlarged at the event, and "← Tilbage" returns to the Events page.
+- **E4** [auto] 👍/👎 on each event card save the verdict (a second tap removes it) without opening the event.
+- **E5** [auto] Back from an enlarged event, the list is where it was (same scroll position, the card in view) – on a
+  phone and a pc.
 
 ### F. Settings
 - **F1** [auto] Version at the top, "Visning for mig" (Enkel/Avanceret), storage with a bar.
@@ -134,7 +139,8 @@ For all browser tests: **no JavaScript errors** on the page (the test fails othe
 - **I1** [auto] Portrait 390×800: the wall has no horizontal scrolling, the tiles are visible.
 - **I2** [auto] Portrait, enlarged, Enkel: the whole picture is shown, the button row fits on one line, the page is not
   turned.
-- **I3** [auto] Portrait, enlarged, Avanceret: the page turns to landscape (when the app cannot turn by itself).
+- **I3** [auto] Portrait, enlarged, Avanceret: the camera is shown upright (the page never turns itself), and turning
+  the phone switches to the landscape layout and back.
 - **I4** [auto] Landscape 800×360: buttons and timeline are inside the screen.
 - **I5** [manual] The Home Assistant app on Android and iPhone: live, enlarged and playback work.
 
@@ -143,7 +149,7 @@ camera's own aspect ratio) must be at least 90 % of the largest picture the scre
 stay visible (the screen minus the strip they take).
 - **I6** [auto] Pc 1400×900, Enkel and Avanceret.
 - **I7** [auto] Phone portrait 390×800, Enkel (the page is not turned; the picture fills the width).
-- **I8** [auto] Phone portrait 390×800, Avanceret (the page is turned; the picture uses the whole screen height).
+- **I8** [auto] Phone portrait 390×800, Avanceret (not turned; the picture fills the width).
 - **I9** [auto] Phone landscape 800×360, Enkel and Avanceret, both live and playback.
 
 ### J. General
@@ -261,3 +267,4 @@ connected, new recordings in the last 5 min, a clip can be fetched, no errors in
 - 2026-12-29: N7 (clocks that drift again), O1–O12 and L16 (the person and animal model, 0.22.0).
 - 2026-12-29: the spec, smoke test and test descriptions are in English; rule that Claude iterates until all pass.
 - 2026-12-29: D13 and L17 (notification links open the NVR zoomed in on the event; the notification picture).
+- 2026-12-29: I3/I8 changed (no forced landscape), D14, E4, E5 (0.22.1).

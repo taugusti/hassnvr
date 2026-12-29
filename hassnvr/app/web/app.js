@@ -426,6 +426,9 @@ const Video = {
     // playback clock for the wall and for picture mode
     this.clock = setInterval(() => this.tick(0.25), 250);
     setInterval(() => { if (this.active && !hidden() && now() - this.cur() < this.span) this.reload(); }, 30000);
+    // enlarged and live: new events (and their 👍/👎) show up within ~10 s, and 👍/👎 follow the time
+    setInterval(() => { if (this.active && !hidden() && this.mode === "single" && this.live) this.reload(); }, 10000);
+    setInterval(() => { if (this.active && this.mode === "single") this.verdictUpdate(); }, 2000);
   },
 
   refreshCameras() { if (this.active && this.mode === "wall") this.renderWall(); },
@@ -938,7 +941,7 @@ const Video = {
     if (seq !== this._seq) return;                     // a newer reload won
     this.segs = segs; this.cover = cover; this.loaded = [a, b];
     this.events = events.sort((x, y) => x.start - y.start);
-    this.renderEvents(); this.draw();
+    this.renderEvents(); this.draw(); this.verdictUpdate();
   },
   renderEvents() {
     const list = $("#v-evlist");
@@ -964,8 +967,10 @@ const Video = {
     const box = $("#v-verdict");
     if (!box) return;
     const t = this.cur();
-    const ev = this.mode === "single" && !this.live
-      ? this.events.find((e) => e.camera === this.cam && t >= e.start - 5 && t <= (e.end || e.start) + 10) : null;
+    // every enlarged view at an event of this camera: playback and live (an event still going on), all modes
+    const end = (e) => (e.end || Math.max(e.start, now())) + 10;
+    const ev = this.mode === "single"
+      ? this.events.filter((e) => e.camera === this.cam && t >= e.start - 5 && t <= end(e)).pop() : null;
     if (!ev) { box.classList.add("hidden"); box.dataset.ev = ""; return; }
     if (box.dataset.ev === String(ev.id) && box.dataset.v === String(ev.verdict || "")) { box.classList.remove("hidden"); return; }
     box.dataset.ev = ev.id; box.dataset.v = ev.verdict || "";
@@ -992,10 +997,10 @@ const Video = {
       r.classList.toggle("current", !this.live && !!ev && t >= ev.start - 5 && t <= (ev.end || ev.start) + 5);
     }
   },
-  /* phones held upright with an enlarged camera: where the app can't turn the screen (e.g. the HA app),
-     the page turns itself 90° so the picture is shown in landscape */
+  /* The page no longer turns itself (Thomas 29/12: show the enlarged camera upright, and let the phone switch to
+     landscape when it is turned). body.rot is kept off; the landscape layout follows the phone's own orientation. */
   updateRot() {
-    const on = !SIMPLE && this.active && this.mode === "single" && matchMedia("(pointer: coarse)").matches && innerHeight > innerWidth;
+    const on = false;
     if (on !== document.body.classList.contains("rot")) {
       document.body.classList.toggle("rot", on);
       setTimeout(() => this.resize(), 50);
@@ -1010,12 +1015,7 @@ const Video = {
     if (SIMPLE && matchMedia("(pointer: coarse)").matches) return;
     this._fsFromWall = true;
     $("#view-video").requestFullscreen()
-      .then(() => {
-        // phones: turn to landscape (works where the browser allows it in full screen, e.g. Android Chrome)
-        if (!SIMPLE && matchMedia("(pointer: coarse)").matches && screen.orientation && screen.orientation.lock)
-          screen.orientation.lock("landscape").catch(() => {});
-      })
-      .catch(() => { this._fsFromWall = false; });   // e.g. not allowed in an app: normal enlarged view
+      .catch(() => { this._fsFromWall = false; });   // phones: no orientation lock – turning the phone turns the view   // e.g. not allowed in an app: normal enlarged view
   },
   /* full screen: if the picture leaves room for the controls + timeline below it, they stay there;
      only when the picture fills the whole screen do they float on it and hide after a while */
@@ -1151,6 +1151,7 @@ function aiText(ev) {
   return { ingen: "🤖 ingen person/dyr", sprunget: "🤖 ikke nået", fejl: "🤖 fejl" }[ev.ai] || "";
 }
 const Events = {
+  back: null,          // {y, id}: where the list was when an event was opened, restored on return
   init() {
     for (const c of CAMERAS) $("#ev-camera").append(el("option", { value: c.id }, c.name));
     for (const id of ["#ev-camera", "#ev-label", "#ev-range", "#ev-verdict", "#ev-ai"]) if ($(id)) $(id).onchange = () => this.load();
@@ -1176,7 +1177,7 @@ const Events = {
     const af = $("#ev-ai").classList.contains("hidden") ? "" : $("#ev-ai").value;
     if (af) evs = evs.filter((e) => af === "hit" ? aiHit(e) : af === "ingen" ? e.ai === "ingen" : !aiHit(e) && e.ai !== "ingen");
     const grid = $("#ev-grid"); grid.innerHTML = "";
-    if (!evs.length) { grid.append(el("div", { class: "muted" }, "Ingen hændelser i perioden.")); return; }
+    if (!evs.length) { grid.append(el("div", { class: "muted" }, "Ingen hændelser i perioden.")); this.back = null; return; }
     let lastDay = null;
     for (const ev of evs) {
       const d = new Date(ev.start * 1000).toDateString();
@@ -1184,14 +1185,48 @@ const Events = {
       const img = ev.snapshot ? el("img", { src: "rec/" + ev.snapshot, loading: "lazy" }) : el("div", { class: "noimg" });
       if (aiHit(ev) && ev.snapshot) img.src += "?ai";       // the picture was replaced by the one with the find
       const card = el("div", { class: "evcard" + (ev.verdict ? " v-" + ev.verdict : ""), "data-ev": ev.id,
-        onclick: () => Video.openAt(ev.camera, ev.start - 3) }, img,
+        onclick: () => { this.back = { y: scrollY, id: ev.id }; Video.openAt(ev.camera, ev.start - 3); } }, img,
         el("div", { class: "meta" }, el("strong", {}, camName(ev.camera)),
           el("span", { class: "badge", style: `background:${labelColor(ev.label)}` }, ev.label)),
         el("div", { class: "meta muted" }, el("span", {}, fmtTime(ev.start)),
           el("span", {}, (ev.verdict === "ok" ? "👍 " : ev.verdict === "fail" ? "👎 " : "") + (ev.end ? fmtDur(ev.end - ev.start) : "igangværende"))),
-        ev.ai ? el("div", { class: "meta ai-" + (aiHit(ev) ? "hit" : "no"), title: (ev.ai_info || {}).error || "" }, aiText(ev)) : "");
+        ev.ai ? el("div", { class: "meta ai-" + (aiHit(ev) ? "hit" : "no"), title: (ev.ai_info || {}).error || "" }, aiText(ev)) : "",
+        this.verdictButtons(ev));
       grid.append(card);
     }
+    this.restoreScroll();
+  },
+  /* 👍/👎 on the card itself (tap the chosen one again to clear it) */
+  verdictButtons(ev) {
+    const box = el("div", { class: "meta v-verdict-card" });
+    const draw = () => {
+      box.innerHTML = "";
+      for (const [v, txt, tip] of [["ok", "👍", "Rigtig detektion"], ["fail", "👎", "Forkert detektion"]])
+        box.append(el("button", { class: "vbtn" + (ev.verdict === v ? " on" : ""), title: tip, onclick: async (e) => {
+          e.stopPropagation();
+          try { ev.verdict = (await post(`api/events/${ev.id}/verdict`, { verdict: ev.verdict === v ? null : v })).verdict; }
+          catch (err) { alert("Kunne ikke gemme: " + err.message); }
+          const card = box.closest(".evcard");
+          if (card) { card.classList.remove("v-ok", "v-fail"); if (ev.verdict) card.classList.add("v-" + ev.verdict); }
+          draw();
+        } }, txt));
+    };
+    draw();
+    return box;
+  },
+  /* back from an enlarged event: the list is where it was (the same card in view) */
+  restoreScroll() {
+    const b = this.back; this.back = null;
+    if (!b) return;
+    const card = $(`#ev-grid .evcard[data-ev="${b.id}"]`);
+    scrollTo(0, b.y);
+    requestAnimationFrame(() => {
+      scrollTo(0, b.y);
+      if (card) {
+        const r = card.getBoundingClientRect();
+        if (r.bottom < 0 || r.top > innerHeight) card.scrollIntoView({ block: "center" });
+      }
+    });
   },
 };
 
