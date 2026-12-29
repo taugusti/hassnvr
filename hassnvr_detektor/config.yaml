@@ -1,0 +1,17 @@
+name: hassnvr detektor
+version: "0.1.0"
+slug: hassnvr_detektor
+description: Finds people and animals in pictures from hassnvr, on this machine. Used by hassnvr when its option "detector" is on
+url: https://github.com/taugusti/hassnvr
+arch:
+  - amd64
+  - aarch64
+startup: services
+boot: auto
+init: false
+options:
+  threads: 2
+  min_score: 0.4
+schema:
+  threads: int(1,4)
+  min_score: float(0.1,0.9)

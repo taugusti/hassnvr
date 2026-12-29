@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.22.0
+- Optional second opinion on events (option `detector`, default off): when a camera reports motion, a few pictures are sent to the new separate add-on **hassnvr detektor**, which runs a person and animal model on the same machine. The event gets a mark ("🤖 person 82 %", "🤖 ingen person/dyr") and, with a find, the picture where it was found. Nothing is left out or deleted yet: the Events page counts how many events the model would have sorted out, and can filter on it. If the detector is missing or slow, events and recording go on as before.
+- Test: a camera clock that drifts again later is set again by the hourly check (it already was; now it is tested).
+
 ## 0.21.1
 - Camera clocks: Reolink cameras ignore a time set over ONVIF, so it is set through Reolink's own API (https or http). Time zone, summer time rule and formats in the camera are kept.
 

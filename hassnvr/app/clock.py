@@ -20,9 +20,9 @@ from onvif_events import OnvifCamera, envelope
 
 LOG = logging.getLogger("clock")
 MAX_DRIFT = 5
-CHECK_EVERY = 3600
+CHECK_EVERY = float(os.environ.get("HASSNVR_CLOCK_EVERY", "3600"))      # seconds; the test uses a shorter time
 RETRY_SET = 86400            # a camera that does not keep the time it is given is only tried once a day
-TICK = 60
+TICK = min(60, CHECK_EVERY)
 REOLINK_PORTS = (443, 80)     # newer firmware has only https switched on
 SANE = 1767225600            # 2026-01-01: never hand out a time from a machine that has lost its own clock
 

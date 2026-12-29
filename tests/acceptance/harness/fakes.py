@@ -302,6 +302,34 @@ async def reolink(req: web.Request) -> web.Response:
     return ok({"rspCode": 200})
 
 
+# ---------------- hassnvr detektor: a stand-in for the model (0.22.0). The real one is tested in test_88 ----------------
+DETECTOR = {"mode": "ingen", "calls": []}
+
+
+async def detect(req: web.Request) -> web.Response:
+    import base64
+    body = await req.read()
+    DETECTOR["calls"].append({**req.query, "jpeg": body[:2] == b"\xff\xd8"})
+    if DETECTOR["mode"] == "fejl":
+        return web.Response(status=503, text="for lidt ledig hukommelse")
+    if DETECTOR["mode"] == "langsom":
+        await asyncio.sleep(3)
+    if DETECTOR["mode"] == "person" and req.query["first"] == "0":              # only seen in the second picture
+        p = await asyncio.create_subprocess_exec("/usr/bin/ffmpeg", "-loglevel", "error", "-f", "lavfi", "-i", "color=0x8f2fbf:s=640x360",
+                                                 "-frames:v", "1", "-f", "mjpeg", "pipe:1", stdout=asyncio.subprocess.PIPE)
+        pic = (await p.communicate())[0]
+        return web.json_response({"dets": [{"class": "person", "group": "person", "score": 0.82, "box": [1, 2, 3, 4]}], "best": 0.82,
+                                  "w": 1280, "ms": 600, "image": base64.b64encode(pic).decode()})
+    return web.json_response({"dets": [], "best": 0.12, "w": 1280, "ms": 600})
+
+
+async def set_detector(req: web.Request) -> web.Response:
+    d = await req.json()
+    if "mode" in d:
+        DETECTOR.update(mode=d["mode"], calls=[])
+    return web.json_response(DETECTOR)
+
+
 async def main(onvif: list[tuple[str, int]], foscam: list[tuple[str, int]]) -> None:
     app = web.Application()
     app.add_routes([
@@ -313,6 +341,7 @@ async def main(onvif: list[tuple[str, int]], foscam: list[tuple[str, int]]) -> N
         web.get("/_test/calls", calls), web.post("/_test/reset", reset), web.post("/_test/ws", ws_down),
         web.post("/_test/onvif/{port}", set_onvif), web.post("/_test/foscam/{port}", set_foscam),
         web.get("/_test/reolink", lambda _r: _json(REOLINK_LOG)),
+        web.post("/detect", detect), web.post("/_test/detector", set_detector),
     ])
     runners = []
     r = web.AppRunner(app)

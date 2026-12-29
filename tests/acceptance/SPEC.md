@@ -16,7 +16,7 @@ review and extend it. Every item has an ID (e.g. **D3**) that also appears in th
 ## How to run it
 
 ```
-tests/acceptance/run.sh            # part 1: the whole local acceptance test (about 10 min)
+tests/acceptance/run.sh            # part 1: the whole local acceptance test (about 12 min)
 tests/acceptance/run.sh -k D       # section D only
 ```
 
@@ -214,8 +214,25 @@ the ONVIF camera's motion alarm through an HA sensor). This is covered by K3, K1
 - **N4** [auto] If the camera does not keep the time, this is shown on the card, and recording goes on.
 - **N6** [auto] Reolink ignores the time over ONVIF; the clock is set through the camera's own API, and time zone,
   daylight saving and date format are kept.
+- **N7** [auto] A clock that drifts again later (no time server) is corrected by itself by the recurring check (every
+  hour; every 20 s in the test).
 - **N5** [manual] The time in the picture itself is right on every camera type (smoke test L15), also after the switch
   to daylight saving time.
+
+### O. The person and animal model on the machine itself (hassnvr detektor, 0.22.0)
+The model only marks events. It must never remove anything or disturb the recording.
+- **O1** [auto] Off by default; then no pictures are sent.
+- **O2** [auto] Person found: the event is marked, the search stops, and its picture is replaced by the one with the person.
+- **O3** [auto] Nobody found: the event is marked; event and recording stay.
+- **O4** [auto] The Hændelser page shows the answer, counts what the model would have sorted out, and can filter on it.
+- **O5** [auto] The detector fails: event, picture and recording are unaffected, and it works again afterwards.
+- **O6** [auto] Many events at once: the queue does not grow; the surplus is marked "ikke nået".
+- **O7** [auto] The real model finds a person and a dog, and nobody in an empty picture.
+- **O8** [auto] A small person who moves is found, and in the right place.
+- **O9** [auto] Movement in the camera's blind zone does not decide where the model looks.
+- **O10** [auto] A change of light in the whole picture is not taken for movement in one place.
+- **O11** [auto] Broken pictures are refused, and memory stays under the limit after many 4K pictures.
+- **O12** [manual] After some days: go through events marked "ingen person/dyr" and find the ones that are wrong.
 
 ---
 
@@ -239,4 +256,5 @@ connected, new recordings in the last 5 min, a clip can be fetched, no errors in
 - 2026-12-28: N1–N5 and L15 (the cameras' clocks, 0.21.0). N6 (Reolink, 0.21.1).
 - 2026-12-28: K14–K18 and L14 (blind zones, 0.19.0). D3 now measures inside one recording; it failed at random at the
   file change (also in 0.18.2). The file change is tested in D4.
+- 2026-12-29: N7 (clocks that drift again), O1–O12 and L16 (the person and animal model, 0.22.0).
 - 2026-12-29: the spec, smoke test and test descriptions are in English; rule that Claude iterates until all pass.

@@ -72,3 +72,14 @@ def test_n6(world):
     assert [x for x in log if isinstance(x, str)] == ["Login", "GetTime", "SetTime", "Logout"], log
     sent = next(x for x in log if isinstance(x, dict))
     assert sent["Dst"] == {"enable": 1, "offset": 1} and sent["Time"]["timeZone"] == -3600 and sent["Time"]["timeFmt"] == "DD/MM/YYYY"
+
+
+def test_n7(world):
+    """N7 The clock drifts again later (no time server): the recurring check corrects it by itself, without anyone doing anything"""
+    sets = foscam()["clock_sets"], onvif()["clock_sets"]
+    foscam(clock=-40.0)
+    onvif(clock=95.0)
+    wait_for(lambda: abs(foscam()["clock"]) <= 3 and abs(onvif()["clock"]) <= 3, 60, 1, "both clocks corrected again")
+    assert (foscam()["clock_sets"], onvif()["clock_sets"]) == (sets[0] + 1, sets[1] + 1)
+    k = wait_for(lambda: clock("foscam") if abs((clock("foscam").get("was") or 0) + 40) < 25 else None, 10, 1, "status")
+    assert k["state"] == "ok", k

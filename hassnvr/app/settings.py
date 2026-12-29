@@ -96,6 +96,8 @@ class Settings:
     plate_own_entity: str = "input_text.egne_nummerplader"
     cache_in_ram: bool = False
     set_camera_clock: bool = True
+    detector: bool = False
+    detector_url: str = ""
 
 
 def load(path: str) -> Settings:
@@ -184,5 +186,7 @@ def from_dict(raw: dict) -> Settings:
         plate_own_entity=raw.get("plate_own_entity") or "input_text.egne_nummerplader",
         cache_in_ram=bool(raw.get("cache_in_ram", False)),
         set_camera_clock=raw.get("set_camera_clock") is not False,
+        detector=raw.get("detector") is True,
+        detector_url=str(raw.get("detector_url") or "").rstrip("/"),
         cameras=cams,
     )

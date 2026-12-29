@@ -1,6 +1,7 @@
 """SQLite index of recorded segments and events (kept in /data, not on the network share)."""
 from __future__ import annotations
 
+import json
 import sqlite3
 import threading
 import time
@@ -42,6 +43,9 @@ class Store:
             if "verdict" not in cols:      # 0.16.0: ok/fejl-markering af hændelser
                 self._db.execute("ALTER TABLE events ADD COLUMN verdict TEXT")
                 self._db.execute("ALTER TABLE events ADD COLUMN verdict_ts REAL")
+            if "ai" not in cols:           # 0.22.0: the detector's opinion (verify.py)
+                self._db.execute("ALTER TABLE events ADD COLUMN ai TEXT")
+                self._db.execute("ALTER TABLE events ADD COLUMN ai_info TEXT")
 
     def _q(self, sql: str, args=()):
         with self._lock:
@@ -127,6 +131,10 @@ class Store:
         """verdict: 'ok', 'fail' or None (unmarked). Returns False if the event does not exist."""
         return self._x("UPDATE events SET verdict=?, verdict_ts=? WHERE id=?",
                        (verdict, ts if verdict else None, ev_id)) > 0
+
+    def set_ai(self, ev_id: int, state: str, info: dict) -> None:
+        """state: person, dyr, ingen, sprunget or fejl."""
+        self._x("UPDATE events SET ai=?, ai_info=? WHERE id=?", (state, json.dumps(info), ev_id))
 
     def event(self, ev_id: int) -> dict | None:
         rows = self._q("SELECT * FROM events WHERE id=?", (ev_id,))

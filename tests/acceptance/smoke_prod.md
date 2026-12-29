@@ -22,3 +22,4 @@ before reporting the release as done.
 | L13 | No passwords to the browser | `api/config/cameras` | no `password=` with anything but `***` in `url`/`sub_url` |
 | L14 | Vemmingbund: sensitivity and zones can be read | `api/config/cameras/<id>/motion` for every Foscam/ONVIF camera | `sensitivity` filled in and `zones` with the camera's grid (Foscam 10×10, Terrasse 22×18) |
 | L15 | The cameras' clocks | `api/cameras` and a picture from each camera | `clock.state = ok`, and the time in the picture is right (except known offline ones) |
+| L16 | The detector (only where `detector` is on) | `api/status` and the newest events | `detector.on = true`, `error` empty, `ms` under 2000, and new events have `ai` |

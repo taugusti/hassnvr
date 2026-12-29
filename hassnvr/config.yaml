@@ -1,5 +1,5 @@
 name: hassnvr
-version: "0.21.1"
+version: "0.22.0"
 slug: hassnvr
 description: NVR for Home Assistant – continuous recording to network storage, video wall, timeline with events and playback
 url: https://github.com/taugusti/hassnvr
@@ -28,6 +28,7 @@ options:
   segment_seconds: 60
   cache_in_ram: false
   set_camera_clock: true
+  detector: false
   pre_event_seconds: 10
   post_event_seconds: 20
   default_username: admin
@@ -39,6 +40,8 @@ schema:
   segment_seconds: int(10,600)
   cache_in_ram: bool?
   set_camera_clock: bool?
+  detector: bool?
+  detector_url: str?
   pre_event_seconds: int(0,120)
   post_event_seconds: int(0,600)
   default_username: str?

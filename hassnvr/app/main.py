@@ -30,6 +30,7 @@ import live as live_mod
 import localaccess
 import retention
 import settings as settings_mod
+import verify as verify_mod
 import where as where_mod
 import recorder as recorder_mod
 from recorder import Recorder
@@ -70,6 +71,7 @@ class App:
         self._pieces_cache: dict = {}
         self.where = where_mod.Where()
         self.local = localaccess.LocalAccess(data_dir)
+        self.verify = verify_mod.Verifier(lambda: self.cfg, self.store)
         self.clocks = clock_mod.Clocks(lambda: self.cfg.cameras, lambda: self.cfg.set_camera_clock)
 
     async def _camera_motion(self, cam_id: str, on: bool) -> None:
@@ -92,13 +94,13 @@ class App:
             async with self.http.get(f"{go2rtc.API}/api/frame.jpeg", params={"src": cam.live_stream},
                                      timeout=aiohttp.ClientTimeout(total=15)) as r:
                 if r.status != 200:
-                    LOG.debug("snapshot %s: HTTP %s", cam_id, r.status)
-                    return
+                    raise RuntimeError(f"HTTP {r.status}")
                 data = await r.read()
             await asyncio.to_thread(_write, dst, data)
             self.store.set_snapshot(ev_id, rel)
         except Exception as exc:  # noqa: BLE001
             LOG.debug("snapshot %s failed: %s", cam_id, exc)
+        self.verify.trigger(cam, ev_id)
 
     # startup ----------------------------------------------------------------
     async def start(self) -> None:
@@ -110,6 +112,7 @@ class App:
         asyncio.create_task(retention.loop(lambda: self.cfg, self.store))
         asyncio.create_task(self.plates.cleanup_loop())
         asyncio.create_task(self.clocks.run())
+        asyncio.create_task(self.verify.run(self.http))
         asyncio.create_task(self.sinfo.run(lambda: [s for c in self.cfg.cameras
                                                     for s in ([c.id, c.live_stream] if c.sub_url else [c.id])]))
 
@@ -345,6 +348,7 @@ class App:
             "camera_ai": self.onvif.status(),
             "plates": self.plates.recent[:20],
             "live": self.live.status(),
+            "detector": self.verify.status(),
         })
 
     def _kept(self, seg: dict, camera: str | None = None) -> bool:
@@ -367,7 +371,7 @@ class App:
         start = float(req.query.get("start", time.time() - 86400))
         end = float(req.query.get("end", time.time()))
         limit = min(int(req.query.get("limit", 500)), 2000)
-        return web.json_response(self.store.events(cam, start, end, limit))
+        return web.json_response([verify_mod.info(e) for e in self.store.events(cam, start, end, limit)])
 
     async def api_event_verdict(self, req: web.Request) -> web.Response:
         """Mark an event as correct ("ok") or wrong ("fail"); null clears the mark."""
@@ -382,7 +386,7 @@ class App:
         if not self.store.set_verdict(ev_id, verdict, time.time()):
             return web.json_response({"error": "no such event"}, status=404)
         LOG.info("event %s marked %s", ev_id, verdict)
-        return web.json_response(self.store.event(ev_id))
+        return web.json_response(verify_mod.info(self.store.event(ev_id)))
 
     async def api_event_near(self, req: web.Request) -> web.Response:
         try:

@@ -1143,10 +1143,17 @@ const Video = {
 };
 
 /* ---------------- events ---------------- */
+/* the detector's opinion (verify.py): only a mark, nothing is left out */
+const aiHit = (ev) => ev.ai === "person" || ev.ai === "dyr";
+function aiText(ev) {
+  if (!ev.ai) return "";
+  if (aiHit(ev)) return `🤖 ${ev.ai} ${Math.round((ev.ai_info || {}).score * 100)} %`;
+  return { ingen: "🤖 ingen person/dyr", sprunget: "🤖 ikke nået", fejl: "🤖 fejl" }[ev.ai] || "";
+}
 const Events = {
   init() {
     for (const c of CAMERAS) $("#ev-camera").append(el("option", { value: c.id }, c.name));
-    for (const id of ["#ev-camera", "#ev-label", "#ev-range", "#ev-verdict"]) if ($(id)) $(id).onchange = () => this.load();
+    for (const id of ["#ev-camera", "#ev-label", "#ev-range", "#ev-verdict", "#ev-ai"]) if ($(id)) $(id).onchange = () => this.load();
     $("#ev-refresh").onclick = () => this.load();
   },
   async load() {
@@ -1163,6 +1170,11 @@ const Events = {
     const vf = $("#ev-verdict") ? $("#ev-verdict").value : "";
     if (vf === "none") evs = evs.filter((e) => !e.verdict);
     else if (vf) evs = evs.filter((e) => e.verdict === vf);
+    const looked = evs.filter((e) => aiHit(e) || e.ai === "ingen"), hits = looked.filter(aiHit).length;
+    $("#ev-ai").classList.toggle("hidden", !evs.some((e) => e.ai));
+    $("#ev-ai-sum").textContent = looked.length ? `🤖 Modellen fandt person eller dyr i ${hits} af ${looked.length} vurderede hændelser og ville have sorteret ${looked.length - hits} fra.` : "";
+    const af = $("#ev-ai").classList.contains("hidden") ? "" : $("#ev-ai").value;
+    if (af) evs = evs.filter((e) => af === "hit" ? aiHit(e) : af === "ingen" ? e.ai === "ingen" : !aiHit(e) && e.ai !== "ingen");
     const grid = $("#ev-grid"); grid.innerHTML = "";
     if (!evs.length) { grid.append(el("div", { class: "muted" }, "Ingen hændelser i perioden.")); return; }
     let lastDay = null;
@@ -1170,12 +1182,14 @@ const Events = {
       const d = new Date(ev.start * 1000).toDateString();
       if (d !== lastDay) { grid.append(el("div", { class: "day-head" }, fmtDate(ev.start))); lastDay = d; }
       const img = ev.snapshot ? el("img", { src: "rec/" + ev.snapshot, loading: "lazy" }) : el("div", { class: "noimg" });
+      if (aiHit(ev) && ev.snapshot) img.src += "?ai";       // the picture was replaced by the one with the find
       const card = el("div", { class: "evcard" + (ev.verdict ? " v-" + ev.verdict : ""), "data-ev": ev.id,
         onclick: () => Video.openAt(ev.camera, ev.start - 3) }, img,
         el("div", { class: "meta" }, el("strong", {}, camName(ev.camera)),
           el("span", { class: "badge", style: `background:${labelColor(ev.label)}` }, ev.label)),
         el("div", { class: "meta muted" }, el("span", {}, fmtTime(ev.start)),
-          el("span", {}, (ev.verdict === "ok" ? "👍 " : ev.verdict === "fail" ? "👎 " : "") + (ev.end ? fmtDur(ev.end - ev.start) : "igangværende"))));
+          el("span", {}, (ev.verdict === "ok" ? "👍 " : ev.verdict === "fail" ? "👎 " : "") + (ev.end ? fmtDur(ev.end - ev.start) : "igangværende"))),
+        ev.ai ? el("div", { class: "meta ai-" + (aiHit(ev) ? "hit" : "no"), title: (ev.ai_info || {}).error || "" }, aiText(ev)) : "");
       grid.append(card);
     }
   },

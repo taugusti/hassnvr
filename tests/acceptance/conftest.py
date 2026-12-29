@@ -128,7 +128,8 @@ def world():
     storage = os.path.join(tmp, "storage")
     os.makedirs(storage)
     opts = {"storage_path": storage, "retention_days": 30, "max_disk_percent": 99, "segment_seconds": 10,
-            "pre_event_seconds": 3, "post_event_seconds": 5, "default_username": "admin", "log_level": "info"}
+            "pre_event_seconds": 3, "post_event_seconds": 5, "default_username": "admin", "log_level": "info",
+            "detector": True, "detector_url": FAKE}
     opts_file = os.path.join(tmp, "options.json")
     json.dump(opts, open(opts_file, "w"))
     env = dict(os.environ,
@@ -137,7 +138,7 @@ def world():
                HASSNVR_DATA=os.path.join(tmp, "data"), HASSNVR_CACHE=os.path.join(tmp, "cache"),
                HASSNVR_GO2RTC_CONFIG=os.path.join(tmp, "go2rtc.yaml"),
                HASSNVR_PLATE_DIR=os.path.join(tmp, "plates"), HASSNVR_VERSION="acceptance",
-               HASSNVR_HOME_IP=HOME_IP)
+               HASSNVR_HOME_IP=HOME_IP, HASSNVR_CLOCK_EVERY="20", HASSNVR_VERIFY_PAUSE="0.2")
     os.makedirs(env["HASSNVR_DATA"])
     states = {"binary_sensor.test_pir": "off", "binary_sensor.test_have": "off",
               "input_text.egne_nummerplader": "CJ35202,ES73097"}
