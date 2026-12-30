@@ -282,3 +282,4 @@ connected, new recordings in the last 5 min, a clip can be fetched, no errors in
 - 2026-12-29: I3/I8 changed (no forced landscape), D14, E4, E5 (0.22.1).
 - 2026-12-29: D14/E4: no 👍/👎 in Enkel (0.22.2).
 - 2026-12-30: C9, C10, D15, D16, E2 changed, E6 (0.23.0).
+- 2026-12-30: smoke L18 (animal notifications: no cats/birds, yes rådyr/rotter).
