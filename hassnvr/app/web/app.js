@@ -325,7 +325,7 @@ const Video = {
     cv.addEventListener("pointerup", (e) => {
       if (e.pointerType === "touch" || !drag) return;
       const d = drag; drag = null; this.dragging = false;
-      if (d.moved) this.seek(this.live ? now() : this.t);
+      if (d.moved) this.dragEnd(d.t0, this.live ? now() : this.t);
       else this.seek(this.xToTime(e.offsetX));
     });
     cv.addEventListener("mouseleave", () => { this.hover = null; this.draw(); });
@@ -357,7 +357,7 @@ const Video = {
       const tch = touch; touch = null; this.dragging = false;
       if (!tch) return;
       if (tch.pinched) return;
-      if (tch.moved) this.seek(this.live ? now() : this.t);
+      if (tch.moved) this.dragEnd(tch.t0, this.live ? now() : this.t);
       else this.seek(this.xToTime(tch.x0));
     }, { passive: false });
     let wheelCommit = null;
@@ -367,10 +367,11 @@ const Video = {
       const dx = e.deltaX * k, dy = e.deltaY * k;
       const mouseWheel = Math.abs(dy) >= 50 && Number.isInteger(e.deltaY) && Math.abs(dx) < 1;
       if (!mouseWheel && Math.abs(dx) > Math.abs(dy)) {               // sideways swipe = move time
+        if (!this.dragging) this._wheelT0 = this.cur();
         this.dragging = true;
         scrubTo(this.cur() + (dx / W()) * this.span);
         clearTimeout(wheelCommit);
-        wheelCommit = setTimeout(() => { this.dragging = false; this.seek(this.live ? now() : this.t); }, 350);
+        wheelCommit = setTimeout(() => { this.dragging = false; this.dragEnd(this._wheelT0, this.live ? now() : this.t); }, 350);
         return;
       }
       const coef = mouseWheel ? 0.0025 : (e.ctrlKey ? 0.004 : 0.0006);
@@ -450,6 +451,7 @@ const Video = {
   },
   toWall() {
     this._fsFromWall = false;
+    this.focusEv = null;                                // the event opened from a card no longer comes first
     this.span = this.DEFAULT_SPAN;                      // back on the wall: ±12 h zoom again
     if (SIMPLE) { this.live = true; this.playing = false; this.sel = null; }
     if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
@@ -894,18 +896,44 @@ const Video = {
     $("#v-play").textContent = moving ? "⏸" : "▶";
     $("#v-play").title = moving ? "Pause (mellemrum)" : "Afspil (mellemrum)";
   },
-  async jumpEvent(dir) {
-    const t = this.cur();
-    let target = dir > 0 ? this.events.find((e) => e.start > t + 4) : [...this.events].reverse().find((e) => e.start < t - 4);
+  /* the nearest event after (dir > 0) or before (dir < 0) time t – also outside the loaded window/timeline */
+  async eventFrom(t, dir) {
+    const cam = this.mode === "single" ? this.cam : this.sel;
+    const mine = (e) => !cam || e.camera === cam;
+    let target = dir > 0 ? this.events.find((e) => mine(e) && e.start > t + 4)
+      : [...this.events].reverse().find((e) => mine(e) && e.start < t - 4);
     if (!target) {
       // nothing in the loaded window: ask the server for the nearest event further away
-      const cam = this.mode === "single" ? this.cam : this.sel;
       const q = dir > 0 ? { start: t + 4, end: now(), limit: 2000 } : { start: t - 60 * 86400, end: t - 4, limit: 1 };
       if (cam) q.camera = cam;
       const evs = (await api("api/events", q).catch(() => [])).filter((e) => dir > 0 ? e.start > t + 4 : e.start < t - 4);
       target = dir > 0 ? evs[evs.length - 1] : evs[0];      // the API lists newest first
     }
-    if (target) this.seek(target.start - 3, true);
+    return target || null;
+  },
+  async jumpEvent(dir) {
+    const target = await this.eventFrom(this.cur(), dir);
+    if (target) await this.goEvent(target);
+  },
+  /* go to an event; outside the loaded window the recordings there are loaded first */
+  async goEvent(ev) {
+    const t = ev.start - 3;
+    if (t < this.loaded[0] || t > this.loaded[1]) { this.live = false; this.t = t; this.draw(); await this.reload(); }
+    this.seek(t, true);
+  },
+  /* end of a drag/swipe on the timeline. Let go where nothing is recorded, clearly away from where you started:
+     go on to the previous/next event in the direction you dragged – also when it is outside the timeline's view
+     (before: the player went to the next recording after that point, i.e. back to the event you came from). */
+  async dragEnd(t0, t) {
+    const far = Math.abs(t - t0) > Math.max(30, this.span * 0.02);
+    if (this.mode !== "single" || this.live || this.frameMode || !far || this.segAt(t)) { this.seek(t); return; }
+    const dir = t < t0 ? -1 : 1;
+    // the event that covers the drop point counts as "there"
+    const at = this.events.find((e) => e.camera === this.cam && t >= e.start - 5 && t <= (e.end || e.start) + 5);
+    if (at && this.segAfter(at.start - 3)) { this.seek(Math.max(t, at.start - 3)); return; }
+    const target = dir < 0 ? await this.eventFrom(t + 5, -1) : await this.eventFrom(t - 5, 1);
+    if (target) { await this.goEvent(target); return; }
+    this.seek(t);
   },
   updateBadges() {
     if (!this.live) this.livePaused = false;
@@ -941,6 +969,7 @@ const Video = {
     if (seq !== this._seq) return;                     // a newer reload won
     this.segs = segs; this.cover = cover; this.loaded = [a, b];
     this.events = events.sort((x, y) => x.start - y.start);
+    for (const e of this.events) if (this.myVerdicts && e.id in this.myVerdicts) e.verdict = this.myVerdicts[e.id];
     this.renderEvents(); this.draw(); this.verdictUpdate();
   },
   renderEvents() {
@@ -963,31 +992,42 @@ const Video = {
     this.updateTitle();
   },
   // 👍/👎 on the picture while an event of this camera is playing (tap the chosen one again to clear it)
+  /* 👍/👎 for the event(s) at the current time. Several events can overlap (e.g. the PIR's "bevægelse" and the
+     AI detector's "AI køretøj"): each gets its own row, the event that was opened (from a card or a link) first.
+     A tap shows at once; the save happens in the background, and a reload in flight cannot undo it. */
   verdictUpdate() {
     const box = $("#v-verdict");
     if (!box) return;
-    if (SIMPLE) { box.classList.add("hidden"); box.dataset.ev = ""; return; }   // Enkel: no 👍/👎 (Thomas 29/12)
+    if (SIMPLE || this.mode !== "single") { box.classList.add("hidden"); box.dataset.sig = ""; return; }   // Enkel: no 👍/👎
     const t = this.cur();
-    // every enlarged view at an event of this camera: playback and live (an event still going on), all modes
     const end = (e) => (e.end || Math.max(e.start, now())) + 10;
-    const ev = this.mode === "single"
-      ? this.events.filter((e) => e.camera === this.cam && t >= e.start - 5 && t <= end(e)).pop() : null;
-    if (!ev) { box.classList.add("hidden"); box.dataset.ev = ""; return; }
-    if (box.dataset.ev === String(ev.id) && box.dataset.v === String(ev.verdict || "")) { box.classList.remove("hidden"); return; }
-    box.dataset.ev = ev.id; box.dataset.v = ev.verdict || "";
-    box.innerHTML = "";
-    const mk = (v, txt, tip) => el("button", { class: "vbtn" + (ev.verdict === v ? " on" : ""), title: tip,
-      onclick: async (e) => {
-        e.stopPropagation();
-        try {
-          const r = await post(`api/events/${ev.id}/verdict`, { verdict: ev.verdict === v ? null : v });
-          ev.verdict = r.verdict;
-        } catch (err) { alert("Kunne ikke gemme: " + err.message); }
-        this.verdictUpdate();
-      } }, txt);
-    box.append(el("span", { class: "badge", style: `background:${labelColor(ev.label)}` }, ev.label),
-      mk("ok", "👍", "Rigtig detektion"), mk("fail", "👎", "Forkert detektion"));
+    let evs = this.events.filter((e) => e.camera === this.cam && t >= e.start - 5 && t <= end(e));
+    evs.sort((a, b) => (b.id === this.focusEv) - (a.id === this.focusEv) || a.start - b.start);
+    evs = evs.slice(0, 3);
+    const mine = this.myVerdicts || (this.myVerdicts = {});
+    const verdict = (e) => (e.id in mine ? mine[e.id] : e.verdict) || "";
+    if (!evs.length) { box.classList.add("hidden"); box.dataset.sig = ""; return; }
+    const sig = evs.map((e) => e.id + ":" + verdict(e)).join(",");
     box.classList.remove("hidden");
+    if (box.dataset.sig === sig) return;
+    box.dataset.sig = sig;
+    box.dataset.ev = evs[0].id;
+    box.innerHTML = "";
+    for (const ev of evs) {
+      const mk = (v, txt, tip) => el("button", { class: "vbtn" + (verdict(ev) === v ? " on" : ""), title: tip,
+        onclick: (e) => {
+          e.stopPropagation();
+          const nv = verdict(ev) === v ? null : v;
+          mine[ev.id] = nv; ev.verdict = nv;              // shown at once
+          this.verdictUpdate();
+          post(`api/events/${ev.id}/verdict`, { verdict: nv })
+            .then((r) => { if (mine[ev.id] === nv) { ev.verdict = r.verdict; } })
+            .catch((err) => { delete mine[ev.id]; this.verdictUpdate(); alert("Kunne ikke gemme: " + err.message); });
+        } }, txt);
+      box.append(el("div", { class: "vrow", "data-ev": ev.id },
+        el("span", { class: "badge", style: `background:${labelColor(ev.label)}` }, ev.label),
+        mk("ok", "👍", "Rigtig detektion"), mk("fail", "👎", "Forkert detektion")));
+    }
   },
   highlight() {
     this.verdictUpdate();
@@ -1153,14 +1193,25 @@ function aiText(ev) {
 }
 const Events = {
   back: null,          // {y, id}: where the list was when an event was opened, restored on return
+  openDays: null,      // days the user has opened/closed (key -> bool); today is open unless closed
+  DAYS: 31,            // the list shows the stored days (recordings are kept 30 days)
   init() {
     for (const c of CAMERAS) $("#ev-camera").append(el("option", { value: c.id }, c.name));
-    for (const id of ["#ev-camera", "#ev-label", "#ev-range", "#ev-verdict", "#ev-ai"]) if ($(id)) $(id).onchange = () => this.load();
+    for (const id of ["#ev-camera", "#ev-label", "#ev-ai"]) if ($(id)) $(id).onchange = () => this.load();
     $("#ev-refresh").onclick = () => this.load();
+    this.openDays = {};
   },
+  dayKey(t) { const d = new Date(t * 1000); return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`; },
+  dayTitle(t) {
+    const k = this.dayKey(t), today = this.dayKey(now()), yday = this.dayKey(now() - 86400);
+    const d = new Date(t * 1000);
+    const name = d.toLocaleDateString("da-DK", { weekday: "long", day: "numeric", month: "numeric" });
+    return k === today ? "I dag" : k === yday ? "I går – " + name : name.charAt(0).toUpperCase() + name.slice(1);
+  },
+  isOpen(key) { return key in this.openDays ? this.openDays[key] : key === this.dayKey(now()); },
   async load() {
-    const range = +$("#ev-range").value; const now = Date.now() / 1000;
-    const params = { start: now - range, end: now, limit: 1000 };
+    const t1 = now();
+    const params = { start: t1 - this.DAYS * 86400, end: t1, limit: 5000 };
     if ($("#ev-camera").value) params.camera = $("#ev-camera").value;
     let evs = await api("api/events", params);
     const labels = [...new Set(evs.map((e) => e.label))].sort();
@@ -1169,33 +1220,46 @@ const Events = {
     for (const l of labels) ls.append(el("option", { value: l }, l));
     ls.value = labels.includes(keep) ? keep : "";
     if (ls.value) evs = evs.filter((e) => e.label === ls.value);
-    const vf = $("#ev-verdict") ? $("#ev-verdict").value : "";
-    if (vf === "none") evs = evs.filter((e) => !e.verdict);
-    else if (vf) evs = evs.filter((e) => e.verdict === vf);
     const looked = evs.filter((e) => aiHit(e) || e.ai === "ingen"), hits = looked.filter(aiHit).length;
     $("#ev-ai").classList.toggle("hidden", !evs.some((e) => e.ai));
     $("#ev-ai-sum").textContent = looked.length ? `🤖 Modellen fandt person eller dyr i ${hits} af ${looked.length} vurderede hændelser og ville have sorteret ${looked.length - hits} fra.` : "";
     const af = $("#ev-ai").classList.contains("hidden") ? "" : $("#ev-ai").value;
     if (af) evs = evs.filter((e) => af === "hit" ? aiHit(e) : af === "ingen" ? e.ai === "ingen" : !aiHit(e) && e.ai !== "ingen");
+    // a filter in use is shown on the (closed) Filtre line
+    const on = [$("#ev-camera").value && camName($("#ev-camera").value), ls.value, af && $("#ev-ai").selectedOptions[0].textContent].filter(Boolean);
+    $("#ev-filters summary").textContent = "Filtre" + (on.length ? ": " + on.join(", ") : "");
     const grid = $("#ev-grid"); grid.innerHTML = "";
-    if (!evs.length) { grid.append(el("div", { class: "muted" }, "Ingen hændelser i perioden.")); this.back = null; return; }
-    let lastDay = null;
+    if (!evs.length) { grid.append(el("div", { class: "muted" }, "Ingen hændelser.")); this.back = null; return; }
+    // one closed section per day with events (newest first); today is open. Cards are made when a day is opened.
+    const days = [];
     for (const ev of evs) {
-      const d = new Date(ev.start * 1000).toDateString();
-      if (d !== lastDay) { grid.append(el("div", { class: "day-head" }, fmtDate(ev.start))); lastDay = d; }
-      const img = ev.snapshot ? el("img", { src: "rec/" + ev.snapshot, loading: "lazy" }) : el("div", { class: "noimg" });
-      if (aiHit(ev) && ev.snapshot) img.src += "?ai";       // the picture was replaced by the one with the find
-      const card = el("div", { class: "evcard" + (ev.verdict ? " v-" + ev.verdict : ""), "data-ev": ev.id,
-        onclick: () => { this.back = { y: scrollY, id: ev.id }; Video.openAt(ev.camera, ev.start - 3); } }, img,
-        el("div", { class: "meta" }, el("strong", {}, camName(ev.camera)),
-          el("span", { class: "badge", style: `background:${labelColor(ev.label)}` }, ev.label)),
-        el("div", { class: "meta muted" }, el("span", {}, fmtTime(ev.start)),
-          el("span", {}, (SIMPLE ? "" : ev.verdict === "ok" ? "👍 " : ev.verdict === "fail" ? "👎 " : "") + (ev.end ? fmtDur(ev.end - ev.start) : "igangværende"))),
-        ev.ai ? el("div", { class: "meta ai-" + (aiHit(ev) ? "hit" : "no"), title: (ev.ai_info || {}).error || "" }, aiText(ev)) : "",
-        SIMPLE ? "" : this.verdictButtons(ev));
-      grid.append(card);
+      const k = this.dayKey(ev.start);
+      if (!days.length || days[days.length - 1].key !== k) days.push({ key: k, t: ev.start, evs: [] });
+      days[days.length - 1].evs.push(ev);
+    }
+    if (this.back) { const bk = days.find((d) => d.evs.some((e) => e.id === this.back.id)); if (bk) this.openDays[bk.key] = true; }
+    for (const day of days) {
+      const body = el("div", { class: "ev-grid" });
+      const sec = el("details", { class: "evday", "data-day": day.key },
+        el("summary", {}, el("span", {}, this.dayTitle(day.t)), el("span", { class: "muted" }, ` ${day.evs.length} ${day.evs.length === 1 ? "hændelse" : "hændelser"}`)), body);
+      const fill = () => { if (!body.childElementCount) for (const ev of day.evs) body.append(this.card(ev)); };
+      if (this.isOpen(day.key)) { sec.open = true; fill(); }
+      sec.addEventListener("toggle", () => { this.openDays[day.key] = sec.open; if (sec.open) fill(); });
+      grid.append(sec);
     }
     this.restoreScroll();
+  },
+  card(ev) {
+    const img = ev.snapshot ? el("img", { src: "rec/" + ev.snapshot, loading: "lazy" }) : el("div", { class: "noimg" });
+    if (aiHit(ev) && ev.snapshot) img.src += "?ai";       // the picture was replaced by the one with the find
+    return el("div", { class: "evcard" + (ev.verdict ? " v-" + ev.verdict : ""), "data-ev": ev.id,
+      onclick: () => { this.back = { y: scrollY, id: ev.id }; Video.focusEv = ev.id; Video.openAt(ev.camera, ev.start - 3); } }, img,
+      el("div", { class: "meta" }, el("strong", {}, camName(ev.camera)),
+        el("span", { class: "badge", style: `background:${labelColor(ev.label)}` }, ev.label)),
+      el("div", { class: "meta muted" }, el("span", {}, fmtTime(ev.start)),
+        el("span", {}, (SIMPLE ? "" : ev.verdict === "ok" ? "👍 " : ev.verdict === "fail" ? "👎 " : "") + (ev.end ? fmtDur(ev.end - ev.start) : "igangværende"))),
+      ev.ai ? el("div", { class: "meta ai-" + (aiHit(ev) ? "hit" : "no"), title: (ev.ai_info || {}).error || "" }, aiText(ev)) : "",
+      SIMPLE ? "" : this.verdictButtons(ev));
   },
   /* 👍/👎 on the card itself (tap the chosen one again to clear it) */
   verdictButtons(ev) {
@@ -1205,11 +1269,15 @@ const Events = {
       for (const [v, txt, tip] of [["ok", "👍", "Rigtig detektion"], ["fail", "👎", "Forkert detektion"]])
         box.append(el("button", { class: "vbtn" + (ev.verdict === v ? " on" : ""), title: tip, onclick: async (e) => {
           e.stopPropagation();
-          try { ev.verdict = (await post(`api/events/${ev.id}/verdict`, { verdict: ev.verdict === v ? null : v })).verdict; }
-          catch (err) { alert("Kunne ikke gemme: " + err.message); }
-          const card = box.closest(".evcard");
-          if (card) { card.classList.remove("v-ok", "v-fail"); if (ev.verdict) card.classList.add("v-" + ev.verdict); }
-          draw();
+          const old = ev.verdict, nv = ev.verdict === v ? null : v;
+          const mark = () => {
+            const card = box.closest(".evcard");
+            if (card) { card.classList.remove("v-ok", "v-fail"); if (ev.verdict) card.classList.add("v-" + ev.verdict); }
+            draw();
+          };
+          ev.verdict = nv; mark();                          // shown at once, saved in the background
+          try { await post(`api/events/${ev.id}/verdict`, { verdict: nv }); }
+          catch (err) { ev.verdict = old; mark(); alert("Kunne ikke gemme: " + err.message); }
         } }, txt));
     };
     draw();

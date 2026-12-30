@@ -79,6 +79,10 @@ For all browser tests: **no JavaScript errors** on the page (the test fails othe
 - **C6** [auto] ⏮ / ⏭ jump to the previous/next event.
 - **C7** [auto] When the wall shows a recording, each tile shows a picture from the right camera at that time.
 - **C8** [auto] Minutes without an event on a camera recording "on events" are not shown as recorded.
+- **C9** [auto] Dragging the timeline back into time without recordings, clearly away from the current event (more
+  than 30 s or 2 % of the view): goes to the previous event – also when it is outside the timeline's view.
+- **C10** [auto] Dragging forward into time without recordings: goes to the next event, not back to the one you came
+  from. A short drag stays where you let go.
 
 ### D. Enlarged camera ("zoom")
 - **D1** [auto] Live: real video that moves (frames are counted), the badge shows "● LIVE", the button shows ⏸.
@@ -99,15 +103,22 @@ For all browser tests: **no JavaScript errors** on the page (the test fails othe
   opens the NVR zoomed in on that event, with the event's 👍/👎; the link is removed from the address afterwards.
 - **D14** [auto] In Avanceret, 👍/👎 are shown in every enlarged view at an event of the camera – also live during an
   ongoing event – on a pc and on a phone upright and sideways, and inside the screen. In Enkel they are never shown.
+- **D15** [auto] Overlapping events (e.g. the PIR's "bevægelse" and an AI event): one 👍/👎 row per event with its
+  type, the event opened from its card first, and 👍 marks only that event.
+- **D16** [auto] A tap on 👍/👎 shows at once, also when saving is slow (2.5 s network delay), and a reload meanwhile
+  does not undo it.
 
 ### E. Events page
 - **E1** [auto] Events are shown as cards with camera, type, time and picture.
-- **E2** [auto] The filters camera, type, verdict and time span work.
+- **E2** [auto] The filters (camera and type) are folded away under "Filtre" (a filter in use shows on that line) and
+  work. There is no time-span or verdict filter.
 - **E3** [auto] Clicking an event opens the camera enlarged at the event, and "← Tilbage" returns to the Events page.
 - **E4** [auto] 👍/👎 on each event card save the verdict (a second tap removes it) without opening the event. Not in
   Enkel.
 - **E5** [auto] Back from an enlarged event, the list is where it was (same scroll position, the card in view) – on a
   phone and a pc.
+- **E6** [auto] One folded section per day with events (newest first, with the number of events); today is open, older
+  days open on a tap; a day the user folds stays folded after "Opdater".
 
 ### F. Settings
 - **F1** [auto] Version at the top, "Visning for mig" (Enkel/Avanceret), storage with a bar.
@@ -270,3 +281,4 @@ connected, new recordings in the last 5 min, a clip can be fetched, no errors in
 - 2026-12-29: D13 and L17 (notification links open the NVR zoomed in on the event; the notification picture).
 - 2026-12-29: I3/I8 changed (no forced landscape), D14, E4, E5 (0.22.1).
 - 2026-12-29: D14/E4: no 👍/👎 in Enkel (0.22.2).
+- 2026-12-30: C9, C10, D15, D16, E2 changed, E6 (0.23.0).

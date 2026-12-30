@@ -317,3 +317,14 @@ body.rot .v-verdict { right: auto; left: 10px; }
 .v-verdict-card { justify-content: flex-end; gap: 6px; }
 .v-verdict-card .vbtn { font-size: 18px; padding: 1px 10px; border: 1px solid #777; border-radius: 4px; background: transparent; color: inherit; cursor: pointer; opacity: .75; }
 .v-verdict-card .vbtn.on { background: #555; border-color: #ddd; opacity: 1; }
+/* several overlapping events: one row each */
+.v-verdict { flex-direction: column; align-items: flex-end; }
+.v-verdict .vrow { display: flex; gap: 6px; align-items: center; }
+/* events page: filters folded away, one section per day */
+.ev-filters > summary { cursor: pointer; color: var(--muted); margin-bottom: 8px; user-select: none; }
+.ev-filters[open] > summary { margin-bottom: 4px; }
+#ev-grid { display: block; }
+.evday { margin: 0 0 8px; }
+.evday > summary { cursor: pointer; font-weight: 600; padding: 8px 4px; border-bottom: 1px solid #333; user-select: none; }
+.evday > summary .muted { font-weight: 400; }
+.evday > .ev-grid { margin-top: 8px; }

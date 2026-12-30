@@ -61,17 +61,15 @@
 
   <!-- EVENTS -->
   <section id="view-events" class="view">
-    <div class="toolbar">
-      <select id="ev-camera"><option value="">Alle kameraer</option></select>
-      <select id="ev-label"><option value="">Alle typer</option></select>
-      <select id="ev-verdict"><option value="">Alle markeringer</option><option value="none">Ikke markeret</option><option value="ok">👍 Korrekt</option><option value="fail">👎 Forkert</option></select>
-      <select id="ev-ai" class="hidden"><option value="">Modellen: alle</option><option value="hit">🤖 Person eller dyr</option><option value="ingen">🤖 Ingen fundet</option><option value="other">🤖 Ikke vurderet</option></select>
-      <select id="ev-range">
-        <option value="3600">Sidste time</option><option value="86400" selected>Sidste døgn</option>
-        <option value="604800">Sidste 7 dage</option><option value="2592000">Sidste 30 dage</option>
-      </select>
-      <button id="ev-refresh">Opdater</button>
-    </div>
+    <details id="ev-filters" class="ev-filters">
+      <summary>Filtre</summary>
+      <div class="toolbar">
+        <select id="ev-camera"><option value="">Alle kameraer</option></select>
+        <select id="ev-label"><option value="">Alle typer</option></select>
+        <select id="ev-ai" class="hidden"><option value="">Modellen: alle</option><option value="hit">🤖 Person eller dyr</option><option value="ingen">🤖 Ingen fundet</option><option value="other">🤖 Ikke vurderet</option></select>
+        <button id="ev-refresh">Opdater</button>
+      </div>
+    </details>
     <div id="ev-ai-sum" class="muted"></div>
     <div id="ev-grid" class="ev-grid"></div>
   </section>

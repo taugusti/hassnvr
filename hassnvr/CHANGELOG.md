@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.23.0
+- 👍/👎 show at once when tapped (the save happens in the background); before, the mark only came when the server had answered, and a reload in flight could take it away again, so it took several taps.
+- Overlapping events (e.g. the PIR's "bevægelse" and the AI detector's "AI køretøj" at the same time): the enlarged view shows one 👍/👎 row per event with its type, the event opened from the Events page first. Before, only the latest of them was shown, so the label could change while watching (29/12 11:54 and 11:38).
+- Timeline: letting go of a drag where nothing is recorded, clearly away from the current event, goes to the previous/next event in the direction dragged – also when it is outside the timeline's view. Before, the player went to the next recording after that point, often back to where you came from.
+- Events page: the filters are folded away under "Filtre"; the time-span and verdict filters are gone; the events of the last 31 days are shown in one folded section per day, today open.
+- Acceptance test: C9, C10, D15, D16, E2 changed, E6.
+
 ## 0.22.2
 - Enkel: no 👍/👎 – neither in the enlarged view nor on the event cards.
 - Acceptance test D14/E4 check that Enkel has none.

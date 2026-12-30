@@ -121,3 +121,61 @@ def test_c8(world):
     def near(s):
         return any(s["end"] >= e["start"] - 15 and s["start"] <= (e["end"] or now) + 15 for e in evs)
     assert segs and all(near(s) for s in segs), [(s["start"], s["end"]) for s in segs if not near(s)]
+
+
+def _two_events(world):
+    """Two events on Indkørsel (records only on events) with ~65 s without recording between them"""
+    from conftest import fake, wait_for
+    if "two_events" in world:
+        return world["two_events"]
+    t0 = time.time() - 1
+    for _ in range(2):
+        fake("/_test/state", {"entity_id": "binary_sensor.test_pir", "state": "on"}); time.sleep(3)
+        fake("/_test/state", {"entity_id": "binary_sensor.test_pir", "state": "off"}); time.sleep(75)
+    evs = wait_for(lambda: (lambda l: l if len(l) >= 2 else None)(
+        sorted([e for e in api(f"api/events?camera=indkorsel&start={t0}&end={time.time() + 60}")
+                if e["end"] and e["label"] == "bevægelse"], key=lambda e: e["start"])), 30, what="two events")
+    a, b = evs[0], evs[-1]
+    # pre 3 s / post 5 s around an event, rounded to whole 10 s segments
+    gap = [s for s in api(f"api/segments?camera=indkorsel&start={a['end'] + 20}&end={b['start'] - 20}")
+           if s["end"] > a["end"] + 20 and s["start"] < b["start"] - 20]
+    assert not gap, ("recording in the gap", gap)
+    world["two_events"] = (a, b)
+    return a, b
+
+
+def _drag(pg, frac):
+    """drag the timeline by frac of its width (positive = to the right = back in time)"""
+    pg.p.query_selector("#timeline").scroll_into_view_if_needed()
+    box = pg.p.query_selector("#timeline").bounding_box()
+    y, x0 = box["y"] + box["height"] / 2, box["x"] + box["width"] * 0.5
+    pg.p.mouse.move(x0, y); pg.p.mouse.down()
+    pg.p.mouse.move(x0 + box["width"] * frac, y, steps=10); pg.p.mouse.up()
+
+
+def test_c9(page, world):
+    """C9 Dragging back into time without recordings, clearly away from the event: goes to the previous event – also when it is outside the timeline's view"""
+    a, b = _two_events(world)
+    pg = page().open()
+    pg.js(f"Video.openCam('indkorsel', {b['start'] - 3})"); pg.wait(3000)
+    pg.js("Video.setSpan(120)"); pg.wait(300)                         # a's start is outside the visible ±60 s
+    assert pg.js(f"Video.xToTime(0) > {a['start']}"), "the previous event is visible – the test needs it outside"
+    _drag(pg, 0.3)                                                     # ~36 s back: into the gap
+    pg.wait(4000)
+    assert abs(pg.js("Video.cur()") - (a["start"] - 3)) < 8, (pg.js("Video.cur()") - a["start"], "did not go to the previous event")
+
+
+def test_c10(page, world):
+    """C10 Dragging forward into time without recordings: goes to the next event – not back to the one you came from"""
+    a, b = _two_events(world)
+    pg = page().open()
+    pg.js(f"Video.openCam('indkorsel', {a['start'] - 3})"); pg.wait(3000)
+    pg.js("Video.setSpan(120)"); pg.wait(300)
+    _drag(pg, -0.3)                                                    # ~36 s forward: into the gap
+    pg.wait(4000)
+    assert abs(pg.js("Video.cur()") - (b["start"] - 3)) < 8, (pg.js("Video.cur()") - b["start"], "did not go to the next event")
+    # a short drag inside the event stays where you let go
+    pg.js(f"Video.seek({b['start'] + 2})"); pg.wait(1500)
+    t = pg.js("Video.cur()")
+    _drag(pg, -0.02); pg.wait(2500)                                    # ~2 s forward
+    assert abs(pg.js("Video.cur()") - (t + 2 + 2.5)) < 5, "a short drag jumped away"

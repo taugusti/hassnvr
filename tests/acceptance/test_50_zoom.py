@@ -170,6 +170,69 @@ def test_d14(page, world):
         fake("/_test/state", {"entity_id": "binary_sensor.test_have", "state": "off"})
 
 
+def _overlap(world):
+    """PIR "bevægelse" and, 4 s later, the camera AI on Indkørsel – two events at the same time (like 29/12 11:54)"""
+    import time
+    from conftest import fake, wait_for
+    if "overlap" in world:
+        return world["overlap"]
+    t0 = time.time() - 1
+    fake("/_test/state", {"entity_id": "binary_sensor.test_pir", "state": "on"}); time.sleep(4)
+    fake("/_test/onvif/18080", {"motion": True}); time.sleep(8)
+    fake("/_test/state", {"entity_id": "binary_sensor.test_pir", "state": "off"})
+    fake("/_test/onvif/18080", {"motion": False})
+    evs = wait_for(lambda: [e for e in api(f"api/events?camera=indkorsel&start={t0}&end={time.time() + 60}") if e["end"]]
+                   if len([e for e in api(f"api/events?camera=indkorsel&start={t0}&end={time.time() + 60}") if e["end"]]) >= 2
+                   else None, 30, what="two overlapping events")
+    pir = next(e for e in evs if e["label"] == "bevægelse")
+    ai = next(e for e in evs if e["label"] == "kamera-AI")
+    world["overlap"] = (pir, ai)
+    return pir, ai
+
+
+def test_d15(page, world):
+    """D15 Overlapping events (PIR "bevægelse" + AI): one 👍/👎 row each, the event opened from its card first, and 👍 marks only that event"""
+    pir, ai = _overlap(world)
+    pg = page().open("events", 2500)
+    pg.p.click(f"#ev-grid .evcard[data-ev='{pir['id']}'] img"); pg.wait(3000)
+    pg.js("Video.setPlaying(false); Video.vids.forEach(v => v.pause())")
+    pg.js(f"Video.seek({ai['start'] + 2})"); pg.wait(1500)
+    rows = pg.js("[...document.querySelectorAll('#v-verdict .vrow')].map(r => [+r.dataset.ev, r.innerText])")
+    assert [r[0] for r in rows][:2] == [pir["id"], ai["id"]], rows
+    assert "bevægelse" in rows[0][1] and "kamera-AI" in rows[1][1], rows
+    pg.p.click(f"#v-verdict .vrow[data-ev='{pir['id']}'] .vbtn:has-text('👍')"); pg.wait(1500)
+    got = {e["id"]: e["verdict"] for e in api(f"api/events?camera=indkorsel&start={pir['start'] - 1}&end={ai['start'] + 1}")}
+    assert got[pir["id"]] == "ok" and not got[ai["id"]], got
+    pg.p.click(f"#v-verdict .vrow[data-ev='{pir['id']}'] .vbtn:has-text('👍')"); pg.wait(1500)
+
+
+def test_d16(page, world):
+    """D16 A tap on 👍/👎 shows at once, even when saving is slow, and a reload meanwhile does not undo it"""
+    import time
+    pir, ai = _overlap(world)
+    pg = page().open("events", 2500)
+    pg.p.click(f"#ev-grid .evcard[data-ev='{ai['id']}'] img"); pg.wait(3000)
+    pg.js("Video.setPlaying(false); Video.vids.forEach(v => v.pause())")
+    pg.js(f"Video.seek({ai['start'] + 2})"); pg.wait(1500)
+    cdp = pg.p.context.new_cdp_session(pg.p)                  # slow network from now on (like Nabu Casa on 4G)
+    cdp.send("Network.enable")
+    cdp.send("Network.emulateNetworkConditions", {"offline": False, "latency": 2500,
+                                                  "downloadThroughput": -1, "uploadThroughput": -1})
+    first = pg.js("+document.querySelector('#v-verdict .vrow').dataset.ev")
+    assert first == ai["id"], "opened from the AI card, but the AI event is not first (like 29/12 11:38)"
+    btn = f"#v-verdict .vrow[data-ev='{ai['id']}'] .vbtn:has-text('👎')"
+    t = time.time()
+    pg.p.click(btn)
+    pg.p.wait_for_selector(btn + ".on", timeout=1000)
+    assert time.time() - t < 1.0
+    pg.js("Video.reload()"); pg.wait(1000)                    # a reload while the save is still on its way
+    assert pg.p.query_selector(btn + ".on"), "the mark disappeared again"
+    pg.wait(6000)
+    assert next(e for e in api(f"api/events?camera=indkorsel&start={ai['start'] - 1}&end={ai['start'] + 1}") if e["id"] == ai["id"])["verdict"] == "fail"
+    pg.p.click(btn); pg.wait(7000)
+    assert not next(e for e in api(f"api/events?camera=indkorsel&start={ai['start'] - 1}&end={ai['start'] + 1}") if e["id"] == ai["id"])["verdict"]
+
+
 def test_d9(page, world):
     """D9 👍/👎 at an event is stored on the event and can be removed again"""
     ev = world.get("ev_have")

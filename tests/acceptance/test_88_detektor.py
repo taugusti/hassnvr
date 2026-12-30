@@ -86,6 +86,7 @@ def test_o4(page, world):
     hits = sum(e["ai"] != "ingen" for e in total)
     assert f"i {hits} af {len(total)} vurderede" in pg.js("document.querySelector('#ev-ai-sum').innerText")
     pg.shot("o4_haendelser")
+    pg.p.click("#ev-filters summary"); pg.wait(300)          # the filters are folded away (0.23.0)
     pg.p.select_option("#ev-ai", "hit"); pg.wait(1200)
     assert txt(world["ai_hit"]) and not txt(world["ai_none"])
     pg.p.select_option("#ev-ai", "ingen"); pg.wait(1200)

@@ -16,20 +16,44 @@ def test_e1(page, world):
 
 
 def test_e2(page, world):
-    """E2 The filters camera, type, verdict and time span work"""
+    """E2 The filters (camera and type) are folded away under "Filtre" and work; there is no time-span or verdict filter"""
     pg = page().open("events", 2500)
+    assert not pg.js("document.querySelector('#ev-filters').open"), "the filters are not folded away"
+    assert not pg.p.is_visible("#ev-camera")
+    assert not pg.js("!!document.querySelector('#ev-range, #ev-verdict')"), "time-span/verdict filter still there"
+    pg.p.click("#ev-filters summary"); pg.wait(300)
     pg.p.select_option("#ev-camera", "have"); pg.wait(1200)
     assert cards(pg) and all("Have" in x for x in cards(pg))
+    assert "Have" in pg.js("$('#ev-filters summary').textContent"), "the folded line does not show the filter in use"
     pg.p.select_option("#ev-camera", ""); pg.wait(1200)
     pg.p.select_option("#ev-label", "kamera-AI"); pg.wait(1200)
     assert cards(pg) and all("kamera-AI" in x for x in cards(pg))
     pg.p.select_option("#ev-label", ""); pg.wait(800)
-    pg.p.select_option("#ev-verdict", "fail"); pg.wait(1200)
-    assert not cards(pg)                                # nothing marked 👎 (D9 removes its 👍 again)
-    pg.p.select_option("#ev-verdict", "none"); pg.wait(1200)
-    assert cards(pg)
-    pg.p.select_option("#ev-verdict", ""); pg.p.select_option("#ev-range", "3600"); pg.wait(1200)
-    assert cards(pg)
+
+
+def test_e6(page, world):
+    """E6 One folded section per day with events (newest first, with the number of events); today is open, older days open on a tap"""
+    import os
+    import sqlite3
+    import time
+    # an event from 3 days ago (the test cannot wait for one): written straight into hassnvr's database
+    old = time.time() - 3 * 86400
+    db = sqlite3.connect(os.path.join(world["data"], "hassnvr.db"))
+    db.execute("INSERT INTO events (camera, label, source, start, end) VALUES ('dor', 'person', 'test', ?, ?)",
+               (old, old + 20))
+    db.commit(); db.close()
+    pg = page().open("events", 2500)
+    days = pg.js("[...document.querySelectorAll('#ev-grid details.evday')].map(d => [d.open, d.querySelector('summary').innerText, d.querySelectorAll('.evcard').length])")
+    assert len(days) >= 2, days
+    assert days[0][0] and days[0][1].startswith("I dag") and days[0][2] > 0, days
+    assert not days[-1][0] and days[-1][2] == 0 and "1 hændelse" in days[-1][1], days
+    pg.p.click("#ev-grid details.evday:last-child summary"); pg.wait(800)
+    last = pg.js("(() => { const d = [...document.querySelectorAll('#ev-grid details.evday')].pop(); return [d.open, d.innerText]; })()")
+    assert last[0] and "Dør" in last[1] and "person" in last[1], last
+    # today can be folded, and stays as the user left it after "Opdater"
+    pg.p.click("#ev-grid details.evday:first-child summary"); pg.wait(300)
+    pg.p.click("#ev-filters summary"); pg.p.click("#ev-refresh"); pg.wait(1500)
+    assert not pg.js("document.querySelector('#ev-grid details.evday').open")
 
 
 def test_e3(page, world):
