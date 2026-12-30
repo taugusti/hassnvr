@@ -1054,6 +1054,8 @@ const Video = {
     if (!document.fullscreenEnabled || document.fullscreenElement) return;
     // simple mode on phones: no full screen – it can't be kept in portrait, and in the HA app it shows the picture cropped
     if (SIMPLE && matchMedia("(pointer: coarse)").matches) return;
+    // phone held upright: open exactly as from the events page (full screen would crop the picture to the screen height)
+    if (matchMedia("(pointer: coarse)").matches && innerHeight > innerWidth) return;
     this._fsFromWall = true;
     $("#view-video").requestFullscreen()
       .catch(() => { this._fsFromWall = false; });   // phones: no orientation lock – turning the phone turns the view   // e.g. not allowed in an app: normal enlarged view

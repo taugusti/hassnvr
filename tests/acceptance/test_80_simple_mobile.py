@@ -157,3 +157,26 @@ def test_i9(page):
         assert f["ratio"] >= MIN_FILL, (mode, "live", f)
     f = fill(page(width=800, height=360, mobile=True).open(), "dor", time.time() - 40)
     assert f["ratio"] >= MIN_FILL, ("afspilning", f)
+
+
+def test_i10(page):
+    """I10 Phone portrait, Avanceret: a double tap on a wall tile opens the camera exactly as from the Events page
+    (no full screen, the whole picture is shown at the screen width); full screen in portrait never crops the picture"""
+    set_mode("thomas", "advanced")
+    pg = page(width=390, height=800, mobile=True).open(wait=3000)
+    box = pg.p.locator("#wall .tile[data-id='have']").bounding_box()
+    x, y = box["x"] + box["width"] / 2, box["y"] + box["height"] / 2
+    pg.p.touchscreen.tap(x, y); pg.p.wait_for_timeout(120); pg.p.touchscreen.tap(x, y)
+    pg.wait(5000)
+    assert pg.js("[Video.mode, Video.cam]") == ["single", "have"], "double tap did not open the camera"
+    assert not pg.js("!!document.fullscreenElement"), "double tap went to full screen in portrait"
+    wall = pg.js(FILL_JS)
+    ref = page(width=390, height=800, mobile=True).open(wait=3000)
+    ref.js("Video.openAt('have', null)"); ref.wait(5000)
+    ev = ref.js(FILL_JS)
+    assert wall and ev and wall["picture"] == ev["picture"], ("wall vs events", wall, ev)
+    assert wall["picture"][0] <= 390 and wall["ratio"] >= MIN_FILL, wall
+    # full screen chosen with ⛶ in portrait: the picture still fits the screen (no crop/zoom)
+    pg.js("document.querySelector('#view-video').requestFullscreen()"); pg.wait(2000)
+    f = pg.js(FILL_JS)
+    assert f and f["picture"][0] <= 391 and f["ratio"] >= MIN_FILL, ("full screen portrait", f)

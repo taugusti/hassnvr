@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.23.1
+- Phone held upright: a double tap (or ⤢) on a wall tile now opens the camera exactly as from the Events page. Before, it went to full screen, where the picture was stretched to the screen height and cropped, so it looked oddly zoomed.
+- Full screen in portrait no longer crops the picture.
+
 ## 0.23.0
 - 👍/👎 show at once when tapped (the save happens in the background); before, the mark only came when the server had answered, and a reload in flight could take it away again, so it took several taps.
 - Overlapping events (e.g. the PIR's "bevægelse" and the AI detector's "AI køretøj" at the same time): the enlarged view shows one 👍/👎 row per event with its type, the event opened from the Events page first. Before, only the latest of them was shown, so the label could change while watching (29/12 11:54 and 11:38).

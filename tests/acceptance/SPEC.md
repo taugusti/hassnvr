@@ -163,6 +163,7 @@ stay visible (the screen minus the strip they take).
 - **I7** [auto] Phone portrait 390×800, Enkel (the page is not turned; the picture fills the width).
 - **I8** [auto] Phone portrait 390×800, Avanceret (not turned; the picture fills the width).
 - **I9** [auto] Phone landscape 800×360, Enkel and Avanceret, both live and playback.
+- **I10** [auto] Phone portrait 390×800, Avanceret: a double tap on a wall tile opens the camera exactly as from the Events page (no full screen; same picture size, fills the width). Full screen in portrait never crops/zooms the picture.
 
 ### J. General
 - **J1** [auto] No JavaScript errors on any page (applies to all browser tests).
@@ -283,3 +284,4 @@ connected, new recordings in the last 5 min, a clip can be fetched, no errors in
 - 2026-12-29: D14/E4: no 👍/👎 in Enkel (0.22.2).
 - 2026-12-30: C9, C10, D15, D16, E2 changed, E6 (0.23.0).
 - 2026-12-30: smoke L18 (animal notifications: no cats/birds, yes rådyr/rotter).
+- 2026-12-30: I10 (double tap from the wall in portrait lands as from the Events page) – 0.23.1.
