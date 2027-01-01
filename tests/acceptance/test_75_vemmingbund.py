@@ -210,6 +210,24 @@ def test_k13(page, world):
     http("DELETE", BASE + "api/config/cameras/kode_i_url")
 
 
+def test_k19(world):
+    """K19 When a camera stops answering, its address in the log (from go2rtc) has no password, wherever the password stands"""
+    import os
+    from conftest import SECRET_HOST, OUT
+    log = lambda: open(os.path.join(OUT, "hassnvr.log"), errors="replace").read()  # noqa: E731
+    path = f"{SECRET_HOST}:554/user=admin_password=hem_melig77_channel=0_stream=0.sdp?real_stream"
+    http("POST", BASE + "api/config/cameras", {"name": "Log kode", "host": SECRET_HOST, "type": "onvif",
+                                               "url": f"rtsp://bruger:hemlig88@{path}", "sub_url": ""})
+    try:
+        line = wait_for(lambda: [l for l in log().splitlines() if "i/o timeout" in l and "channel=0_stream=0.sdp?real" in l],
+                        30, what="go2rtc's log line")[-1]
+        assert SECRET_HOST in line and "password=***_channel=0" in line, line      # the rest of the address is still there
+        for part in ("hem_melig77", "melig77", "hemlig88"):
+            assert part not in log(), "the password is in the log"
+    finally:
+        http("DELETE", BASE + "api/config/cameras/log_kode")
+
+
 def open_zones(pg, cid):
     pg.p.click(f".camcard[data-id='{cid}']")
     pg.p.wait_for_selector("#f-motion .zones-open", timeout=15000)

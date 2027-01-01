@@ -16,6 +16,8 @@ def sample(src):
 
 
 async def streams(req):
+    if req.method == "PUT":          # the real one writes the camera's address in its log when the camera stops answering
+        print('12:00:00.000 WRN producer.go:170 > error="read tcp 1.2.3.4:5: i/o timeout" url=' + req.query.get("src", ""), flush=True)
     return web.json_response({})
 
 

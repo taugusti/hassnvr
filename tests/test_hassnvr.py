@@ -336,6 +336,26 @@ def test_foscam_settings():
     assert "hemmelig" not in settings.redact("rtsp://1.2.3.4:554/user=a_password=hemmelig_channel=0_stream=0.sdp")
 
 
+def test_log_has_no_passwords():
+    import logging
+    f = settings.RedactingFormatter("%(name)s: %(message)s")
+    def out(msg, exc=None):
+        return f.format(logging.LogRecord("go2rtc", 20, "", 0, msg, (), exc))
+    line = out('WRN producer.go:170 > error="read tcp 1.2.3.4:5->10.0.0.9:554: i/o timeout" '
+               'url=rtsp://***@10.0.0.9:554/user=nb_password=ab_Cd9_channel=0_stream=0&onvif=0.sdp?real_stream')
+    assert "ab_Cd9" not in line and "Cd9" not in line
+    assert line.endswith("url=rtsp://***@10.0.0.9:554/user=nb_password=***_channel=0_stream=0&onvif=0.sdp?real_stream")
+    assert out("open 'rtsp://u:p@ss1@10.0.0.8:88/videoMain' failed") == "go2rtc: open 'rtsp://***@10.0.0.8:88/videoMain' failed"
+    assert "h3m" not in out("http://1.2.3.4:88/cgi?usr=a&pwd=h3m&cmd=getDevState")
+    try:
+        raise ValueError("rtsp://u:secret7@1.2.3.4/x")
+    except ValueError:
+        import sys
+        assert "secret7" not in out("failed", sys.exc_info())
+    for same in ("Terrasse: OK – hevc 3840x2160", "mail a@b.dk, see http://1.2.3.4:8098/x"):
+        assert out(same) == "go2rtc: " + same
+
+
 def test_cache_location():
     recorder.configure_cache(True, 4 * 1024**3)
     assert recorder.CACHE_ROOT.startswith("/tmp/") and recorder.CACHE_LIMIT_BYTES == 4 * 1024**3 * 15 // 100

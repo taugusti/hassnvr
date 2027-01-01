@@ -224,6 +224,8 @@ the ONVIF camera's motion alarm through an HA sensor). This is covered by K3, K1
   sensitivity.
 - **K17** [auto] Phone: the zone picture fits the screen width, and a tap toggles a cell.
 - **K18** [manual] On a real camera: walk through a blind zone (no event) and outside it (event).
+- **K19** [auto] When a camera stops answering, go2rtc writes its address in hassnvr's log; the password in it is hidden,
+  wherever it stands in the address (also when the password contains "_").
 - **K8** [manual] `cache_in_ram` switched on (Vemmingbund, SD card): recordings still reach the storage, and memory does
   not fill up (checked in the smoke test at Vemmingbund).
 
@@ -285,3 +287,4 @@ connected, new recordings in the last 5 min, a clip can be fetched, no errors in
 - 2026-12-30: C9, C10, D15, D16, E2 changed, E6 (0.23.0).
 - 2026-12-30: smoke L18 (animal notifications: no cats/birds, yes rådyr/rotter).
 - 2026-12-30: I10 (double tap from the wall in portrait lands as from the Events page) – 0.23.1.
+- 2027-01-01: K19 and L19 (no passwords in the log, 0.23.2); the stand-in go2rtc now logs addresses like the real one, so K13 covers it too.

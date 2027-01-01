@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import logging
 import re
 import unicodedata
 from dataclasses import dataclass, field
@@ -30,8 +31,24 @@ def with_credentials(url: str, username: str | None, password: str | None) -> st
     return urlunsplit((parts.scheme, f"{auth}@{parts.netloc}", parts.path, parts.query, parts.fragment))
 
 
+# some cameras put the password in the path: /user=…_password=…_channel=0…  A password may itself contain "_"
+_PW_PARAM = re.compile(r"""(?i)((?:password|passwd|pwd)=)(?:(?!_[a-z]+=)[^&/?;\s"'<>])*""")
+_PW_USERINFO = re.compile(r"""(?i)\b([a-z][a-z0-9+.-]*://)[^/\s"'<>]*@""")
+
+
+def redact_text(text: str) -> str:
+    """Hide camera passwords in any text (log lines from go2rtc and ffmpeg, error messages)."""
+    return _PW_USERINFO.sub(r"\1***@", _PW_PARAM.sub(r"\1***", text))
+
+
+class RedactingFormatter(logging.Formatter):
+    """Everything the app logs goes through here, so a password cannot reach the log, whoever wrote the line."""
+    def format(self, record: logging.LogRecord) -> str:
+        return redact_text(super().format(record))
+
+
 def redact(url: str) -> str:
-    url = re.sub(r"(?i)((?:password|passwd|pwd)=)[^_&/?;]*", r"\1***", url)   # some cameras put it in the path
+    url = _PW_PARAM.sub(r"\1***", url)
     parts = urlsplit(url)
     if "@" not in parts.netloc:
         return url

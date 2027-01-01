@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.23.2
+- Security: when a camera with the password inside its RTSP address stopped answering, go2rtc's log line with that address was passed on to the add-on's log with the password in it. Every line the add-on logs now goes through the same filter, also lines from go2rtc and ffmpeg and error messages. Lines already in the log are not changed.
+- A password containing "_" inside the address is now hidden completely (before, the part after "_" was shown).
+- Acceptance test K19, smoke test L19.
+
 ## 0.23.1
 - Phone held upright: a double tap (or ⤢) on a wall tile now opens the camera exactly as from the Events page. Before, it went to full screen, where the picture was stretched to the screen height and cropped, so it looked oddly zoomed.
 - Full screen in portrait no longer crops the picture.
